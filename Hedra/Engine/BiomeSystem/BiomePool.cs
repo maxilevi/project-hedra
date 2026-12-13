@@ -36,7 +36,10 @@ namespace Hedra.Engine.BiomeSystem
         private readonly Dictionary<int, Region> _regionCache;
 
         private readonly Voronoi _voronoi;
-        private VoronoiQuery _voronoiQuery;
+        /* VoronoiQuery keeps a mutable cell cache, so each thread gets its own. It used to be shared under the
+         * region lock, which serialized every biome lookup from every generation worker. */
+        [ThreadStatic] private static Voronoi _threadQueryOwner;
+        [ThreadStatic] private static VoronoiQuery _threadQuery;
         private BiomeDesign[] _biomeDesigns;
         private Dictionary<WorldType, BiomeDesign[]> _designsMap;
         private Dictionary<WorldType, Type> _generatorMap;
@@ -56,21 +59,26 @@ namespace Hedra.Engine.BiomeSystem
 
         public Region GetRegion(Vector3 Position)
         {
+            /* Double precision: with seeds up to ~2e9 the float offset (~2e5) snapped lookups to a ~150 unit grid. */
+            var wSeed = World.Seed * 0.0001;
+            if (!ReferenceEquals(_threadQueryOwner, _voronoi))
+            {
+                _threadQuery = new VoronoiQuery(_voronoi);
+                _threadQueryOwner = _voronoi;
+            }
+            var voronoiHeight = (float)_threadQuery.GetValue(Position.X * .0001 + wSeed,
+                Position.Z * .0001 + wSeed) * 100f;
+
+            var regionIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight, MaxRegionsPerBiome);
+            var biomeIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight + 421, _biomeDesigns.Length);
+
+            if ((Position - World.SpawnPoint).Xz().LengthFast() < 5000) biomeIndex = 0;
+
+            var index = (regionIndex * 100 / 13 + biomeIndex * 100 / 11) * 100;
+
+            /* Only the cache needs the lock; it is tiny and almost always a hit */
             lock (_regionCache)
             {
-                /* Double precision: with seeds up to ~2e9 the float offset (~2e5) snapped lookups to a ~150 unit grid. */
-                var wSeed = World.Seed * 0.0001;
-                var query = _voronoiQuery ??= new VoronoiQuery(_voronoi);
-                var voronoiHeight = (float)query.GetValue(Position.X * .0001 + wSeed,
-                    Position.Z * .0001 + wSeed) * 100f;
-
-                var regionIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight, MaxRegionsPerBiome);
-                var biomeIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight + 421, _biomeDesigns.Length);
-
-                if ((Position - World.SpawnPoint).Xz().LengthFast() < 5000) biomeIndex = 0;
-
-                var index = (regionIndex * 100 / 13 + biomeIndex * 100 / 11) * 100;
-
                 if (_regionCache.TryGetValue(index, out var cached))
                     return cached;
 

@@ -26,7 +26,7 @@ namespace Hedra.Engine.PlantSystem
         public override bool ShouldPlace(Vector3 Position, Chunk UnderChunk)
         {
             return World.GetHighestBlockAt(Position.X, Position.Z).Type == BlockType.Grass &&
-                   World.GetNoise(Position.X * 0.03f, Position.Z * 0.03f) > 0.35f && Utils.Rng.Next(0, 7) != 1;
+                   World.GetNoise(Position.X * 0.03f, Position.Z * 0.03f) > 0.35f && UnderChunk.Landscape.RandomGen.Next(0, 7) != 1;
         }
     }
 }

@@ -40,7 +40,7 @@ namespace Hedra.Engine.PlantSystem
                 if (difference > 5f) return new Matrix4x4();
             }
 
-            var rotationMat4 = Matrix4x4.CreateRotationY(360 * Utils.Rng.NextFloat() * Mathf.Radian);
+            var rotationMat4 = Matrix4x4.CreateRotationY(360 * Rng.NextFloat() * Mathf.Radian);
             var transMatrix = Matrix4x4.CreateScale(3.75f + Rng.NextFloat() * .75f);
             transMatrix *= rotationMat4;
             transMatrix *= Matrix4x4.CreateTranslation(new Vector3(Position.X, height, Position.Z) + addon);

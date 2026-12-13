@@ -275,9 +275,14 @@ namespace Hedra.Engine.Generation.ChunkSystem
             return blockColor;
         }
 
+        /* Per-thread generator: this runs for every stone sample on every mesh worker, and the shared Utils.Rng
+         * is now locked, which serialized all mesh workers on one lock. */
+        [ThreadStatic] private static Random _shadeRng;
+
         private static float CalculateStoneShade(BlockType Type)
         {
-            return (Utils.Rng.NextFloat() * 2 - 1f) * .2f * (Type == BlockType.StonePath ? 3f : 1.5f);
+            var rng = _shadeRng ??= new Random(Environment.CurrentManagedThreadId * 7919 + 17);
+            return (rng.NextFloat() * 2 - 1f) * .2f * (Type == BlockType.StonePath ? 3f : 1.5f);
         }
 
         private void BuildDensityGrid(int Lod)

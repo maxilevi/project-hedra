@@ -33,7 +33,8 @@ namespace Hedra.Engine.StructureSystem
     {
         private readonly List<StructureWatcher> _itemWatchers;
         private readonly object _lock = new ();
-        private readonly Dictionary<Vector3, CollidableStructure> _registeredPositions;
+        /* Concurrent so lookups need no lock: GeneratePlant checks it for every plant on every worker */
+        private readonly ConcurrentDictionary<Vector3, CollidableStructure> _registeredPositions;
         private readonly object _registerLock = new ();
         private bool _dirtyStructures;
         private bool _dirtyStructuresItems;
@@ -46,7 +47,7 @@ namespace Hedra.Engine.StructureSystem
 
         public StructureHandler()
         {
-            _registeredPositions = new Dictionary<Vector3, CollidableStructure>();
+            _registeredPositions = new ConcurrentDictionary<Vector3, CollidableStructure>();
             _itemWatchers = new List<StructureWatcher>();
             _registeredLandforms = new Dictionary<Vector2, Landform>();
             _landformChecker = new OffsetChecker();
@@ -347,7 +348,7 @@ namespace Hedra.Engine.StructureSystem
                     return;
                 }
 
-                _registeredPositions.Add(Position, Structure);
+                _registeredPositions.TryAdd(Position, Structure);
             }
         }
 
@@ -358,7 +359,7 @@ namespace Hedra.Engine.StructureSystem
             lock (_registerLock)
             {
                 if (_registeredPositions.TryGetValue(Position, out var registered) && registered == Structure)
-                    _registeredPositions.Remove(Position);
+                    _registeredPositions.TryRemove(Position, out _);
             }
         }
 
@@ -371,16 +372,13 @@ namespace Hedra.Engine.StructureSystem
                 if (!_registeredPositions.ContainsKey(Position))
                     throw new ArgumentOutOfRangeException();
 #endif
-                _registeredPositions.Remove(Position);
+                _registeredPositions.TryRemove(Position, out _);
             }
         }
 
         public bool StructureExistsAtPosition(Vector3 Position)
         {
-            lock (_registerLock)
-            {
-                return _registeredPositions.ContainsKey(Position);
-            }
+            return _registeredPositions.ContainsKey(Position);
         }
 
         public void AddStructure(CollidableStructure Structure)
