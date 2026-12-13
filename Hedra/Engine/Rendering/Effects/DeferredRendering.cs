@@ -86,7 +86,10 @@ namespace Hedra.Engine.Rendering.Effects
             FirstPass = new FBO(new Size(GameSettings.RenderWidth, GameSettings.RenderHeight), attachments, formats, false, false,
                 0, true);
             //ThirdPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rgb32f);
-            SecondPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
+            // Occlusion is low frequency and the composition pass blurs it, so the
+            // 64-sample kernel runs at half resolution (a quarter of the pixels).
+            SecondPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 2), System.Math.Max(1, GameSettings.RenderHeight / 2),
+                FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
             DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rg32f);
             FirstPass.AttachSharedColor(DepthPass.TextureId[0], 2);
             WaterPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);

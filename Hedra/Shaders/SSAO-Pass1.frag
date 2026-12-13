@@ -86,9 +86,12 @@ void main()
     /* Early assignment to allow early returns*/
     Color = vec4(0.0, 0.0, 0.0, 1.0);
 
-    vec4 positionSample = texture(Position1, TexCoords);
+    // The kernel may run below the G-buffer resolution: read the nearest
+    // G-buffer texel so positions and normals are never blended across edges.
+    ivec2 gbufferTexel = ivec2(TexCoords * vec2(textureSize(Position1, 0)));
+    vec4 positionSample = texelFetch(Position1, gbufferTexel, int(0.0));
     vec3 fragPos = positionSample.xyz;
-    vec4 normalSample = texture(Normal2, TexCoords);
+    vec4 normalSample = texelFetch(Normal2, gbufferTexel, int(0.0));
     float isWater = normalSample.a;
     if (isWater > 0.0) return;
 
@@ -101,8 +104,9 @@ void main()
     }
 
     vec3 normal = normalize(normalSample.rgb);
-    vec2 scale = vec2(textureSize(Position1, 0)) / vec2(4.0, 4.0);
-    vec3 randomVec = texture(Random3, TexCoords * scale).xyz * vec3(2.0, 2.0, 1.0) - vec3(1.0, 1.0, 0.0);
+    // Tile the 4x4 rotation noise over output pixels; the composition pass
+    // box-filters 4x4 output texels, which averages exactly one tile.
+    vec3 randomVec = texelFetch(Random3, ivec2(gl_FragCoord.xy) & int(3.0), int(0.0)).xyz * vec3(2.0, 2.0, 1.0) - vec3(1.0, 1.0, 0.0);
 
     vec3 tangent = normalize(randomVec - normal * dot(randomVec, normal));
     vec3 bitangent = cross(normal, tangent);
