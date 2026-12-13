@@ -107,7 +107,6 @@ namespace Hedra.Engine.Generation
             }
             // Repair only the connected pieces changed by float rounding or recoloring.
             var positions = new Dictionary<Vector3, int>(_positionVertices.Length);
-            var attributes = new Dictionary<MeshAnalyzer.Vertex, int>();
             using (GenerationMetrics.Measure("baked_mesh_guard"))
             {
                 foreach (var i in _positionVertices)
@@ -124,21 +123,26 @@ namespace Hedra.Engine.Generation
                     }
                     else positions[transformed] = i;
                 }
-                for (var part = 0; part < Parts.Length; part++)
+                // Each part only compares its own vertices, so parts can be checked in parallel.
+                void CheckAttributes(int Start, int End)
                 {
-                    attributes.Clear();
-                    foreach (var i in _attributeVertices[part])
+                    var attributes = new Dictionary<MeshAnalyzer.Vertex, int>();
+                    for (var part = Start; part < End; part++)
                     {
-                        var vertex = VertexAt(Transformed, i);
-                        var originalVertex = VertexAt(Source, i);
-                        if (attributes.TryGetValue(vertex, out var previousVertex) && !VertexAt(Source, previousVertex).Equals(originalVertex))
-                            affected[part] = affected[_vertexParts[previousVertex]] = true;
-                        else attributes[vertex] = i;
+                        attributes.Clear();
+                        foreach (var i in _attributeVertices[part])
+                        {
+                            var vertex = VertexAt(Transformed, i);
+                            var originalVertex = VertexAt(Source, i);
+                            if (attributes.TryGetValue(vertex, out var previousVertex) && !VertexAt(Source, previousVertex).Equals(originalVertex))
+                                affected[part] = affected[_vertexParts[previousVertex]] = true;
+                            else attributes[vertex] = i;
+                        }
                     }
                 }
+                ForEachBatch(Parts.Length, CheckAttributes);
             }
 
-            using var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 16, Allocator.Megabyte * 2);
             var repairs = new Dictionary<int, List<int>>();
             for (var p = 0; p < Parts.Length; p++)
             {
@@ -148,35 +152,64 @@ namespace Hedra.Engine.Generation
             }
             for (var p = 0; p < Parts.Length; p++)
                 if (repairs.TryGetValue(Root(p), out var triangles)) triangles.AddRange(_sourceTriangles[p]);
-            var output = new List<VertexData>(Parts.Length);
+            var roots = new int[Parts.Length];
+            for (var p = 0; p < Parts.Length; p++) roots[p] = Root(p);
+            // Parts are independent: assemble them in parallel into fixed slots so the
+            // output order (and every part) is identical to the sequential assembly.
+            var assembled = new VertexData[Parts.Length][];
             using var assemblyTiming = GenerationMetrics.Measure("baked_mesh_parts");
-            for (var p = 0; p < Parts.Length; p++)
+            void AssembleRange(int Start, int End)
             {
-                if (Root(p) != p) continue;
-                if (repairs.TryGetValue(p, out var triangles))
+                using var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 16, Allocator.Megabyte * 2);
+                for (var p = Start; p < End; p++)
                 {
-                    // Restore source triangle order before replaying BFS for a merged piece.
-                    triangles.Sort();
-                    var repair = new VertexData();
-                    foreach (var triangle in triangles)
-                    for (var v = 0; v < 3; v++)
-                        AppendVertex(repair, Transformed, (int)Source.Indices[triangle + v]);
-                    output.AddRange(MeshAnalyzer.GetConnectedComponents(repair, true, allocator));
-                    continue;
+                    if (roots[p] != p) continue;
+                    if (repairs.TryGetValue(p, out var triangles))
+                    {
+                        // Restore source triangle order before replaying BFS for a merged piece.
+                        triangles.Sort();
+                        var repair = new VertexData();
+                        foreach (var triangle in triangles)
+                        for (var v = 0; v < 3; v++)
+                            AppendVertex(repair, Transformed, (int)Source.Indices[triangle + v]);
+                        assembled[p] = MeshAnalyzer.GetConnectedComponents(repair, true, allocator);
+                        continue;
+                    }
+                    var indices = Parts[p];
+                    var part = new VertexData
+                    {
+                        Vertices = new List<Vector3>(indices.Length), Normals = new List<Vector3>(indices.Length),
+                        Colors = new List<Vector4>(indices.Length), Indices = new List<uint>(indices.Length)
+                    };
+                    foreach (var index in indices)
+                        AppendVertex(part, Transformed, index);
+                    part.Optimize(allocator);
+                    assembled[p] = new[] { part };
                 }
-                var indices = Parts[p];
-                var part = new VertexData
-                {
-                    Vertices = new List<Vector3>(indices.Length), Normals = new List<Vector3>(indices.Length),
-                    Colors = new List<Vector4>(indices.Length), Indices = new List<uint>(indices.Length)
-                };
-                foreach (var index in indices)
-                    AppendVertex(part, Transformed, index);
-                part.Optimize(allocator);
-                output.Add(part);
             }
+
+            ForEachBatch(Parts.Length, AssembleRange);
+            var output = new List<VertexData>(Parts.Length);
+            foreach (var parts in assembled)
+                if (parts != null) output.AddRange(parts);
             Result = output.ToArray();
             return true;
+        }
+
+        // Runs Body over [0, Count) in fixed batches, in parallel when there is more than one.
+        // Half the cores: structures build on generation workers that share the machine.
+        private static void ForEachBatch(int Count, Action<int, int> Body)
+        {
+            const int perBatch = 256;
+            var batches = (Count + perBatch - 1) / perBatch;
+            if (batches <= 1)
+            {
+                Body(0, Count);
+                return;
+            }
+            System.Threading.Tasks.Parallel.For(0, batches,
+                new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
+                b => Body(b * perBatch, Math.Min(Count, (b + 1) * perBatch)));
         }
 
         private static void AppendVertex(VertexData Part, VertexData Model, int Index)

@@ -17,14 +17,21 @@ namespace Hedra.Engine.Scenes
         public static WaypointGraph Load(string Path, Vector3 Scale, Matrix4x4 Transformation)
         {
             using var timing = GenerationMetrics.Measure("waypoint_load");
-            var model = AssetManager.PLYLoader(Path, Scale, Vector3.Zero, Vector3.Zero, false);
+            VertexData model;
+            using (GenerationMetrics.Measure("waypoint_ply"))
+                model = AssetManager.PLYLoader(Path, Scale, Vector3.Zero, Vector3.Zero, false);
             model.Colors = Enumerable.Repeat(Vector4.One, model.Vertices.Count).ToList();
             //var groups = model.Ungroup();
             //if (groups.Length != 1)
             //    throw new ArgumentOutOfRangeException("Pathfinding meshes need to be a convex graph");
             var graph = new WaypointGraph();
-            if (BakedGenerationAssets.TryGetWaypoints(Path, model, out var positions))
+            bool baked;
+            Vector3[] positions;
+            using (GenerationMetrics.Measure("waypoint_baked_lookup"))
+                baked = BakedGenerationAssets.TryGetWaypoints(Path, model, out positions);
+            if (baked)
             {
+                using var buildTiming = GenerationMetrics.Measure("waypoint_graph_build");
                 var builder = new WaypointGraphBuilder(graph, 3.5f);
                 foreach (var position in positions) builder.Add(Vector3.Transform(position, Transformation));
             }
