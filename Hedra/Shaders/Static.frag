@@ -8,7 +8,6 @@ layout(location = 3) out vec4 OutViewDepth;
 !include<"Includes/NoiseTexture.shader">
 !include<"Includes/Lighting.shader">
 
-in float Config;
 in vec4 raw_color;
 in vec4 InPos;
 in vec4 InNorm;

@@ -14,7 +14,6 @@ in vec2 textureCoords;
 in vec3 toCamera;
 in vec3 pass_fromLightVector;
 in vec3 pass_lightColour;
-in vec3 pass_diffuse;
 in vec4 pass_highlights;
 
 layout(location = 0)out vec4 OutColor;

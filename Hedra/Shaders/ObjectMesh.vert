@@ -11,7 +11,6 @@ uniform float Time;
 uniform float ShadowDistance;
 const float ShadowTransition = 20.0;
 
-out vec4 raw_color;
 out vec4 Color;
 out float Visibility;
 out float pass_height;
@@ -114,7 +113,6 @@ void main()
     base_normal = unitNormal;
 
     InNorm = SurfaceNormal;
-    raw_color = linear_color;
 
     if (DitherFogTextureShadows.w == int(1.0))
     {
