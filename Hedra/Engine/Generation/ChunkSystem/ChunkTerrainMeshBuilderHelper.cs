@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Hedra.BiomeSystem;
+using Hedra.Core;
 using Hedra.Engine.Rendering;
 using Hedra.Numerics;
 
@@ -63,6 +64,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         internal ChunkTerrainMeshBuilderHelper(Chunk Parent, int Lod, SampledBlock* Grid, bool BulkSampleRows)
         {
+            _shadeRng = new Random(Unique.GenerateSeed(new Vector2(Parent.OffsetX, Parent.OffsetZ)) ^ 0x3C6EF372);
             _bulkSampleRows = BulkSampleRows;
             _parent = Parent;
             _grid = Grid;
@@ -244,7 +246,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             }
         }
 
-        private static Vector4 DoGetColor(ref RegionColor RegionColor, ref int x, ref int z, BlockType Type,
+        private Vector4 DoGetColor(ref RegionColor RegionColor, ref int x, ref int z, BlockType Type,
             ref float Noise)
         {
             var blockColor = Block.GetColor(Type, RegionColor);
@@ -275,14 +277,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
             return blockColor;
         }
 
-        /* Per-thread generator: this runs for every stone sample on every mesh worker, and the shared Utils.Rng
-         * is now locked, which serialized all mesh workers on one lock. */
-        [ThreadStatic] private static Random _shadeRng;
+        /* One generator per mesh build, seeded from the chunk: no shared lock across mesh workers (Utils.Rng is
+         * synchronized), and a chunk gets the same stone shading every time it is rebuilt. */
+        private readonly Random _shadeRng;
 
-        private static float CalculateStoneShade(BlockType Type)
+        private float CalculateStoneShade(BlockType Type)
         {
-            var rng = _shadeRng ??= new Random(Environment.CurrentManagedThreadId * 7919 + 17);
-            return (rng.NextFloat() * 2 - 1f) * .2f * (Type == BlockType.StonePath ? 3f : 1.5f);
+            return (_shadeRng.NextFloat() * 2 - 1f) * .2f * (Type == BlockType.StonePath ? 3f : 1.5f);
         }
 
         private void BuildDensityGrid(int Lod)
