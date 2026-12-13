@@ -1,4 +1,7 @@
 #version 330 core
+
+// Mirror position Z and alpha so source-alpha blending remains identical.
+layout(location = 3) out vec4 OutViewDepth;
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Sky.shader">
 !include<"Includes/Shadows.shader">
@@ -44,29 +47,7 @@ void main()
         if (d-floor(d) < 0.5) discard;
     }
 
-    float ShadowVisibility = pass_ditherFogTextureShadows.w == int(1.0) && pass_ditherFogTextureShadows.y == int(1.0)
-    ? simple_apply_shadows(Coords, bias)
-    : 1.0;
-    float tex = CalculateNoiseTex(InNorm, base_vertex_position) * int(pass_ditherFogTextureShadows.z);
-    vec4 inputColor = vec4(linear_to_srbg(Color.xyz * ShadowVisibility * (pass_tint.rgb + pass_baseTint.rgb) * (tex + 1.0)), Color.w);
-
-    if (Outline)
-    {
-        inputColor += vec4(Color.xyz, -1.0) * .5;
-    }
-
-    if (pass_ditherFogTextureShadows.y == int(1.0))
-    {
-        vec4 NewColor = mix(sky_color(), inputColor, Visibility);
-
-        FColor = vec4(NewColor.xyz, pass_alpha);
-    }
-    else
-    {
-        FColor = vec4(inputColor.xyz, pass_alpha);
-    }
-    //FColor = vec4(InNorm.xyz, inputColor.a);
-
+    // Outlines replace surface shading; keep the visibility/discard rules above.
     if (Outline)
     {
         vec3 unitToCamera = normalize((inverse(_modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - vertex_position.xyz);
@@ -77,6 +58,24 @@ void main()
     }
     else
     {
+        float ShadowVisibility = pass_ditherFogTextureShadows.w == int(1.0) && pass_ditherFogTextureShadows.y == int(1.0)
+        ? simple_apply_shadows(Coords, bias)
+        : 1.0;
+        float tex = CalculateNoiseTex(InNorm, base_vertex_position) * int(pass_ditherFogTextureShadows.z);
+        vec4 inputColor = vec4(linear_to_srbg(Color.xyz * ShadowVisibility * (pass_tint.rgb + pass_baseTint.rgb) * (tex + 1.0)), Color.w);
+
+        if (pass_ditherFogTextureShadows.y == int(1.0))
+        {
+            vec4 NewColor = mix(sky_color(), inputColor, Visibility);
+
+            FColor = vec4(NewColor.xyz, pass_alpha);
+        }
+        else
+        {
+            FColor = vec4(inputColor.xyz, pass_alpha);
+        }
+        //FColor = vec4(InNorm.xyz, inputColor.a);
+
         if (pass_ignoreSSAO == int(1.0))
         {
             OutPosition = vec4(0.0, 0.0, 0.0, 0.0);
@@ -89,4 +88,5 @@ void main()
             OutNormal = vec4(NormalMat * InNorm.xyz, 0.0) * pass_alpha;
         }
     }
+    OutViewDepth = vec4(OutPosition.zzz, OutPosition.w);
 }

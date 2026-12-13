@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <TargetFramework Condition="'$(HedraTargetFramework)' != ''">$(HedraTargetFramework)</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <_GetChildProjectCopyToOutputDirectoryItems>false</_GetChildProjectCopyToOutputDirectoryItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Hedra/Hedra.csproj" />
+    <PackageReference Include="Moq" Version="4.9.0" />
+    <Compile Include="../FramePipelineCheck/*.cs" Link="FramePipeline/%(Filename)%(Extension)" />
+    <Compile Include="../../HedraTests/Rendering/HeadlessOpenGLContext.cs" Link="HeadlessOpenGLContext.cs" />
+    <Compile Include="../../HedraTests/Rendering/HeadlessTerrainFixture.cs" Link="HeadlessTerrainFixture.cs" />
+    <Compile Include="../../HedraTests/SimpleHedraWindowMock.cs" Link="SimpleHedraWindowMock.cs" />
+    <Compile Include="../../HedraTests/SimpleWorldProviderMock.cs" Link="SimpleWorldProviderMock.cs" />
+  </ItemGroup>
+</Project>

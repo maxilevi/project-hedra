@@ -82,9 +82,14 @@ using GLFramebufferAttachmentEXT = Silk.NET.OpenGL.GLEnum;
 
 namespace Hedra.Engine.Rendering.Core
 {
-    public class GLProvider : IGLProvider
+    public class GLProvider : IGLProvider, IMatrixArrayGLProvider
     {
+        private Vector4 _requestedClearColor;
+        private Vector4 _clearColor;
+        private bool _clearColorKnown;
+        private bool _requestedClearColorKnown;
         private readonly GL _gl;
+        internal GL NativeApi => _gl;
 
         public GLProvider()
         {
@@ -229,6 +234,33 @@ namespace Hedra.Engine.Rendering.Core
         public void ClearColor(Vector4 DrawingColor)
         {
             _gl.ClearColor(DrawingColor.X, DrawingColor.Y, DrawingColor.Z, DrawingColor.W);
+            if (!_clearColorKnown || !_requestedClearColorKnown ||
+                BitConverter.SingleToInt32Bits(_requestedClearColor.X) != BitConverter.SingleToInt32Bits(DrawingColor.X) ||
+                BitConverter.SingleToInt32Bits(_requestedClearColor.Y) != BitConverter.SingleToInt32Bits(DrawingColor.Y) ||
+                BitConverter.SingleToInt32Bits(_requestedClearColor.Z) != BitConverter.SingleToInt32Bits(DrawingColor.Z) ||
+                BitConverter.SingleToInt32Bits(_requestedClearColor.W) != BitConverter.SingleToInt32Bits(DrawingColor.W))
+            {
+                ReadClearColor();
+                _requestedClearColor = DrawingColor;
+                _requestedClearColorKnown = true;
+            }
+            EnsureNoErrors();
+        }
+
+        private unsafe void ReadClearColor()
+        {
+            var color = stackalloc float[4];
+            _gl.GetFloat(Silk.NET.OpenGL.GetPName.ColorClearValue, color);
+            _clearColor = new Vector4(color[0], color[1], color[2], color[3]);
+            _clearColorKnown = true;
+        }
+
+        public unsafe void ClearColorBuffer(int DrawBuffer, int SourceComponent)
+        {
+            if (!_clearColorKnown) ReadClearColor();
+            var color = stackalloc float[4] { _clearColor.X, _clearColor.Y, _clearColor.Z, _clearColor.W };
+            color[0] = color[SourceComponent];
+            _gl.ClearBuffer(Silk.NET.OpenGL.BufferKind.Color, DrawBuffer, color);
             EnsureNoErrors();
         }
 
@@ -359,6 +391,12 @@ namespace Hedra.Engine.Rendering.Core
         public void DrawArrays(PrimitiveType Type, int Offset, int Count)
         {
             _gl.DrawArrays((GLPrimitiveType)Type, Offset, (uint)Count);
+            EnsureNoErrors();
+        }
+
+        public void DrawArraysInstanced(PrimitiveType Type, int Offset, int Count, int Instances)
+        {
+            _gl.DrawArraysInstanced((GLPrimitiveType)Type, Offset, (uint)Count, (uint)Instances);
             EnsureNoErrors();
         }
 
@@ -588,14 +626,10 @@ namespace Hedra.Engine.Rendering.Core
         public unsafe void MultiDrawElements(PrimitiveType Primitive, uint[] Counts, DrawElementsType Type,
             IntPtr[] Offsets, int Count)
         {
-            var stackPtr = stackalloc byte[IntPtr.Size * Offsets.Length];
-            var arr = (void**)stackPtr;
-            for (var i = 0; i < Offsets.Length; ++i)
-                arr[i] = Offsets[i].ToPointer();
-
             fixed (uint* ptr1 = Counts)
+            fixed (IntPtr* offsets = Offsets)
             {
-                _gl.MultiDrawElements((GLPrimitiveType)Primitive, ptr1, (GLDrawElementsType)Type, arr, (uint)Count);
+                _gl.MultiDrawElements((GLPrimitiveType)Primitive, ptr1, (GLDrawElementsType)Type, (void**)offsets, (uint)Count);
             }
 
             EnsureNoErrors();
@@ -744,6 +778,14 @@ namespace Hedra.Engine.Rendering.Core
                 _gl.UniformMatrix4(Location, 1, false, ptr);
             }
 
+            EnsureNoErrors();
+        }
+
+        public unsafe void UniformMatrix4x4Array(int Location, bool Transpose, ReadOnlySpan<Matrix4x4> Uniform)
+        {
+            if (Uniform.IsEmpty) return;
+            fixed (Matrix4x4* matrices = Uniform)
+                _gl.UniformMatrix4(Location, (uint)Uniform.Length, Transpose, (float*)matrices);
             EnsureNoErrors();
         }
 

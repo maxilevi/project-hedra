@@ -3,6 +3,7 @@
 in vec2 TexCoords;
 
 uniform sampler2D Position1;
+uniform sampler2D SampleDepth;
 uniform sampler2D Normal2;
 uniform sampler2D Random3;
 uniform mat4 Projection;
@@ -85,10 +86,19 @@ void main()
     /* Early assignment to allow early returns*/
     Color = vec4(0.0, 0.0, 0.0, 1.0);
 
-    vec3 fragPos = texture(Position1, TexCoords).xyz;
+    vec4 positionSample = texture(Position1, TexCoords);
+    vec3 fragPos = positionSample.xyz;
     vec4 normalSample = texture(Normal2, TexCoords);
     float isWater = normalSample.a;
     if (isWater > 0.0) return;
+
+    // SkyGradient writes this sentinel and has no surface to occlude. Require
+    // exact zero vectors so linearly filtered sky/geometry edges keep the kernel.
+    if (positionSample.w < 0.0 && all(equal(fragPos, vec3(0.0))) &&
+        all(equal(normalSample.rgb, vec3(0.0)))) {
+        Color = vec4(1.0);
+        return;
+    }
 
     vec3 normal = normalize(normalSample.rgb);
     vec2 scale = vec2(textureSize(Position1, 0)) / vec2(4.0, 4.0);
@@ -104,11 +114,15 @@ void main()
         samplePos = fragPos + samplePos * radius;
 
         vec4 offset = vec4(samplePos, 1.0);
+#ifdef SSAO_PERSPECTIVE
+        offset = vec4(Projection[0].x * samplePos.x, Projection[1].y * samplePos.y, 0.0, -samplePos.z);
+#else
         offset = Projection * offset;// from view to clip-spaaaaaace
+#endif
         offset.xyz /= offset.w;// perspective divide
         offset.xyz = offset.xyz * 0.5 + 0.5;// transform to range 0.0 - 1.0
 
-        float sampleDepth = texture(Position1, offset.xy).z;// Get depth value of kernel sample
+        float sampleDepth = texture(SampleDepth, offset.xy).r;// Get depth value of kernel sample
 
         float rangeCheck = smoothstep(0.0, 1.0, radius / abs(fragPos.z - sampleDepth) - 1.5 * radius);
         occlusion += (sampleDepth >= samplePos.z + bias ? 1.0 : 0.0) * rangeCheck;

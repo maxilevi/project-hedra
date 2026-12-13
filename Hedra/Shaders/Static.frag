@@ -1,5 +1,8 @@
 #version 330 core
 
+// Mirror position Z and alpha so source-alpha blending remains identical.
+layout(location = 3) out vec4 OutViewDepth;
+
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Sky.shader">
 !include<"Includes/NoiseTexture.shader">
@@ -63,7 +66,8 @@ void main()
     int scalingFactor = int(NoiseScaling / 0.1);
     float layeredScaling = mix(0.15, 1.0, scalingFactor / 10.0);
     
-    float ShadowVisibility = use_shadows > 0.0 ? CalculateShadows() : 1.0;
+    // A zero fade contributes no shadow, regardless of the sampled depth.
+    float ShadowVisibility = use_shadows > 0.0 && Coords.w != 0.0 ? CalculateShadows() : 1.0;
     float tex = CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.55) * 0.95;
     vec3 final_color = linear_to_srbg(completeColor * (tex + 1.0) * ShadowVisibility);
     vec4 NewColor = mix(sky_color(), vec4(final_color, raw_color.w), Visibility);
@@ -83,37 +87,50 @@ void main()
         OutColor = NewColor;
         OutNormal = vec4(NormalMat * InNorm.xyz, 0.0) * ditherVisibility;
     }
+    OutViewDepth = vec4(OutPosition.zzz, OutPosition.w);
 }
 
 float CalculateShadows()
 {
     float bias = max(0.001 * (1.0 - dot(InNorm.xyz, unitToLight)), 0.0) + 0.0015;
+    // A 3x3 grid of linear comparison samples has weights (1-f,1,1,f)
+    // along each axis. Pair those four texels into two weighted samples.
+    // The four Poisson offsets keep their full footprint with 16 reads instead of 36.
+    if (shadow_quality > 1.9) {
+        vec2 dimensions = vec2(textureSize(ShadowTex, 0));
+        vec2 texel = 1.0 / dimensions;
+        vec4 shadowCoords = Coords * vec4(.5, .5, .5, 1.0) + vec4(.5, .5, .5, 0.0);
+        float refDepth = shadowCoords.z - bias;
+        float lit = 0.0;
+        for (int i = 0; i < 4; i++) {
+            vec2 p = (shadowCoords.xy + poissonDisk[i] * texel * 2.0) * dimensions - 0.5;
+            vec2 f = fract(p);
+            vec2 base = floor(p);
+            vec2 lowWeight = 2.0 - f;
+            vec2 highWeight = 1.0 + f;
+            vec2 low = (base - 1.0 + 1.0 / lowWeight + 0.5) * texel;
+            vec2 high = (base + 1.0 + f / highWeight + 0.5) * texel;
+            lit += texture(ShadowTex, vec3(low, refDepth)) * lowWeight.x * lowWeight.y;
+            lit += texture(ShadowTex, vec3(low.x, high.y, refDepth)) * lowWeight.x * highWeight.y;
+            lit += texture(ShadowTex, vec3(high.x, low.y, refDepth)) * highWeight.x * lowWeight.y;
+            lit += texture(ShadowTex, vec3(high, refDepth)) * highWeight.x * highWeight.y;
+        }
+        return 1.0 - ((36.0 - lit) * Coords.w / 36.0) * 0.8;
+    }
+
     vec4 ShadowCoords = Coords * vec4(.5, .5, .5, 1.0) + vec4(.5, .5, .5, 0.0);
     float shadow = 0.0;
     vec2 texelSize = 1.0 / textureSize(ShadowTex, 0);
     float samples = 0.0;
-    int addedMax = shadow_quality > 1.0 ? shadow_quality > 2.0 ? 1 : 1 : 0;
+    int addedMax = shadow_quality > 1.0 ? 1 : 0;
     for (int x = -1; x < 1 + addedMax; ++x)
     {
         for (int y = -1; y < 1 + addedMax; ++y)
         {
             vec3 shadowUV = vec3(ShadowCoords.xy + vec2(x, y) * texelSize, ShadowCoords.z - bias);
-            if (shadow_quality > 1.9)//Check if quality is equal or higher than 2.0
-            {
-                for (int i = 0; i < 4; i++)
-                {
-
-                    float fetch = 1.0 - texture(ShadowTex, shadowUV + vec3(poissonDisk[i] * texelSize * 2.0, 0.0));
-                    shadow += fetch * Coords.w;
-                    samples += 1.0;
-                }
-            }
-            else
-            {
-                float fetch = 1.0 - texture(ShadowTex, shadowUV);
-                shadow += fetch * Coords.w;
-                samples += 1.0;
-            }
+            float fetch = 1.0 - texture(ShadowTex, shadowUV);
+            shadow += fetch * Coords.w;
+            samples += 1.0;
         }
     }
     return 1.0 - ((shadow / samples) * .8);

@@ -48,24 +48,22 @@ namespace Hedra.Engine.Rendering.UI
             _keys = new GUIText[_controlMapKeys.Length];
             _keyPositions = new Vector2[_controlMapKeys.Length];
             _backgrounds = new Button[_controlMapKeys.Length];
-            const float spacing = 2.0f;
-            var columnPosition = Vector2.UnitX * .2f;
+            var rows = (_controlMapKeys.Length + 1) / 2;
             var normalFont = FontCache.GetNormal(12);
             var boldFont = FontCache.GetBold(15);
-            var accumulatedOffset = Vector2.UnitY * .6f;
             var backgroundTexId = Graphics2D.ColorTexture(Color.FromRgba(20, 20, 20, 170).AsVector4());
-            var maxWidth = 0f;
             for (var i = 0; i < _controlMapKeys.Length; ++i)
             {
+                var columnCenter = i < rows ? -.5f : .5f;
+                var y = .6f - i % rows * (1.2f / Math.Max(1, rows - 1));
                 _backgrounds[i] = new Button(
-                    _keyPositions[i] = columnPosition + accumulatedOffset,
+                    _keyPositions[i] = new Vector2(columnCenter + .3f, y),
                     Vector2.Zero,
                     backgroundTexId
                 );
-                _labels[i] = new GUIText(Translation.Create(_controlMapKeys[i]), -columnPosition + accumulatedOffset,
+                _labels[i] = new GUIText(Translation.Create(_controlMapKeys[i]), new Vector2(columnCenter - .43f, y),
                     Color.White, normalFont);
                 _labels[i].Position += _labels[i].Scale.X * Vector2.UnitX;
-                maxWidth = Math.Max(maxWidth, _labels[i].Scale.X);
                 _keys[i] = new GUIText(Translation.Default("ControlLeft"), _keyPositions[i], Color.White, boldFont);
 
                 SetButtonParameters(_backgrounds[i], _keys[i]);
@@ -73,13 +71,9 @@ namespace Hedra.Engine.Rendering.UI
                 AddElement(_backgrounds[i]);
                 AddElement(_labels[i]);
                 AddElement(_keys[i]);
-                accumulatedOffset -= Vector2.UnitY * _labels[i].Scale.Y * 2 * spacing;
             }
 
-            for (var i = 0; i < _controlMapKeys.Length; ++i)
-                _labels[i].Position -= maxWidth * Vector2.UnitX;
-
-            _resetToDefaults = new Button(accumulatedOffset, Vector2.One, backgroundTexId);
+            _resetToDefaults = new Button(new Vector2(0, -.85f), Vector2.One, backgroundTexId);
             _resetToDefaultsText = new GUIText(Translation.Create("reset_to_default"), _resetToDefaults.Position,
                 Color.White, FontCache.GetBold(14));
             SetButtonParameters(_resetToDefaults, _resetToDefaultsText, false);

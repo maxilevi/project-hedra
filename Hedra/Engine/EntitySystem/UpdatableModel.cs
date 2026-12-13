@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Hedra.Core;
 using Hedra.Engine.PhysicsSystem;
 using Hedra.Engine.Rendering;
@@ -14,6 +15,7 @@ namespace Hedra.Engine.EntitySystem
     {
         protected const float PitchSpeed = 1.11f;
         private Box _baseBroadphaseBox = new Box(Vector3.Zero, Vector3.One);
+        // Membership changes replace this list; published lists stay unchanged.
         private List<IModel> _iterableModels;
         private T _model;
         private readonly Timer _movingTimer;
@@ -80,61 +82,101 @@ namespace Hedra.Engine.EntitySystem
         public override bool Pause
         {
             get => Model.Pause;
-            set => _iterableModels.ForEach(M => M.Pause = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Pause = value;
+            }
         }
 
         public override bool ApplyFog
         {
             get => Model.ApplyFog;
-            set => _iterableModels.ForEach(M => M.ApplyFog = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].ApplyFog = value;
+            }
         }
 
         public override bool Enabled
         {
             get => Model.Enabled;
-            set => _iterableModels.ForEach(M => M.Enabled = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Enabled = value;
+            }
         }
 
         public override Vector4 BaseTint
         {
             get => Model.BaseTint;
-            set => _iterableModels.ForEach(M => M.BaseTint = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].BaseTint = value;
+            }
         }
 
         public override Vector4 Tint
         {
             get => Model.Tint;
-            set => _iterableModels.ForEach(M => M.Tint = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Tint = value;
+            }
         }
 
         public override bool Outline
         {
             get => Model.Outline;
-            set => _iterableModels.ForEach(M => M.Outline = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Outline = value;
+            }
         }
 
         public override Vector4 OutlineColor
         {
             get => Model.OutlineColor;
-            set => _iterableModels.ForEach(M => M.OutlineColor = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].OutlineColor = value;
+            }
         }
 
         public override Vector3 Position
         {
             get => Model.Position;
-            set => _iterableModels.ForEach(M => M.Position = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Position = value;
+            }
         }
 
         public override Vector3 LocalRotation
         {
             get => Model.LocalRotation;
-            set => _iterableModels.ForEach(M => M.LocalRotation = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].LocalRotation = value;
+            }
         }
 
         public override Vector3 Scale
         {
             get => Model.Scale;
-            set => _iterableModels.ForEach(M => M.Scale = value);
+            set
+            {
+                var models = CollectionsMarshal.AsSpan(_iterableModels);
+                for (var i = 0; i < models.Length; i++) models[i].Scale = value;
+            }
         }
 
         public override void Dispose()
@@ -159,12 +201,30 @@ namespace Hedra.Engine.EntitySystem
 
         public override void Update()
         {
-            if (_iterableModels.Count > 0)
+            if (_iterableModels.Count > 0) UpdateModelColors();
+        }
+
+        private void UpdateModelColors()
+        {
+            // Registration replaces the list. Keep each pass's original list,
+            // then observe any callback changes when the next pass starts.
+            var models = CollectionsMarshal.AsSpan(_iterableModels);
+            for (var i = 0; i < models.Length; i++)
             {
-                _iterableModels.ForEach(M =>
-                    M.BaseTint = Mathf.Lerp(M.BaseTint, BaseTint, Time.IndependentDeltaTime * 6f));
-                _iterableModels.ForEach(M => M.Tint = Mathf.Lerp(M.Tint, Tint, Time.IndependentDeltaTime * 6f));
-                _iterableModels.ForEach(M => M.Alpha = Mathf.Lerp(M.Alpha, Alpha, Time.DeltaTime * 8f));
+                var model = models[i];
+                model.BaseTint = Mathf.Lerp(model.BaseTint, BaseTint, Time.IndependentDeltaTime * 6f);
+            }
+            models = CollectionsMarshal.AsSpan(_iterableModels);
+            for (var i = 0; i < models.Length; i++)
+            {
+                var model = models[i];
+                model.Tint = Mathf.Lerp(model.Tint, Tint, Time.IndependentDeltaTime * 6f);
+            }
+            models = CollectionsMarshal.AsSpan(_iterableModels);
+            for (var i = 0; i < models.Length; i++)
+            {
+                var model = models[i];
+                model.Alpha = Mathf.Lerp(model.Alpha, Alpha, Time.DeltaTime * 8f);
             }
         }
 

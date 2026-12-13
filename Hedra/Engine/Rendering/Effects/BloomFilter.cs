@@ -21,9 +21,9 @@ namespace Hedra.Engine.Rendering.Effects
         private static readonly Shader Bloom;
         private static readonly Shader HBlurShader;
         private static readonly Shader VBlurShader;
-        public FBO HBloomFbo = new FBO(GameSettings.Width / 4, GameSettings.Height / 4);
+        public FBO HBloomFbo = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);
         public int TopColorUniform, BotColorUniform, HeightUniform;
-        public FBO VBloomFbo = new FBO(GameSettings.Width / 4, GameSettings.Height / 4);
+        public FBO VBloomFbo = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);
 
         static BloomFilter()
         {
@@ -65,7 +65,7 @@ namespace Hedra.Engine.Rendering.Effects
             Dst.Bind();
             MainFBO.DefaultShader.Bind();
             Renderer.Clear(ClearBufferMask.ColorBufferBit);
-            DrawQuad(MainFBO.DefaultShader, HBloomFbo.TextureId[0]);
+            MainFBO.DrawQuad(HBloomFbo.TextureId[0]);
             MainFBO.DefaultShader.Unbind();
             Dst.Unbind();
         }

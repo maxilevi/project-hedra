@@ -21,6 +21,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private readonly int _height;
         private readonly Chunk _parent;
         private readonly Chunk[] _neighbours = new Chunk[9];
+        private readonly bool _bulkSampleRows;
         private float _invSampleHeight;
         private float _invSampleWidth;
         private readonly int _offsetX;
@@ -45,6 +46,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private bool[] _colorNoiseSet;
         private RegionColor[] _grassRegions;
         private Vector4[] _grassColors;
+        private Vector4[] _grassAverages;
+        private uint[] _grassAverageCounts;
+        private const int GrassAverageStride = 28;
         private const int CellWidth = Chunk.BoundsX + 1;
         private static readonly bool VerifyCells = Environment.GetEnvironmentVariable("HEDRA_VERIFY_MESH_CELLS") == "1";
         private readonly GridCell _referenceCell = VerifyCells ? new GridCell
@@ -53,7 +57,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
         } : default;
 
         public ChunkTerrainMeshBuilderHelper(Chunk Parent, int Lod, SampledBlock* Grid)
+            : this(Parent, Lod, Grid, true)
         {
+        }
+
+        internal ChunkTerrainMeshBuilderHelper(Chunk Parent, int Lod, SampledBlock* Grid, bool BulkSampleRows)
+        {
+            _bulkSampleRows = BulkSampleRows;
             _parent = Parent;
             _grid = Grid;
             _offsetX = _parent.OffsetX;
@@ -92,9 +102,12 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public Vector4 GetColor(ref GridCell Cell, RegionColor RegionColor)
         {
-            //return (World.TreeGenerator.PlacementNoise(new Vector3(Cell.P[0].X + _offsetX, 0, Cell.P[0].Z + _offsetZ)) < 0) ? new Vector4(1, 0, 0, 1) : new Vector4(0, 0, 1, 1);
             var position = Cell.P[0] / _blockSize;
-            int x = (int)position.X, y = (int)position.Y, z = (int)position.Z;
+            return GetColor(ref Cell, RegionColor, (int)position.X, (int)position.Y, (int)position.Z);
+        }
+
+        public Vector4 GetColor(ref GridCell Cell, RegionColor RegionColor, int x, int y, int z)
+        {
             var color = Vector4.Zero;
             var colorCount = 0;
             var column = x * Chunk.BoundsZ + z;
@@ -126,12 +139,20 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     grassColor = DoGetColor(ref regionColor, ref x, ref z, BlockType.Grass, ref noise);
                     _grassRegions[column] = regionColor;
                     _grassColors[column] = grassColor;
+                    _grassAverageCounts[column] = 0;
                 }
                 // All contributing colors are identical. Preserve the original
-                // repeated-add rounding while skipping 27 material/shading calls.
-                var weighted = grassColor * 32;
-                for (var i = 0; i < grassCount; i++) color += weighted;
-                return new Vector4(color.Xyz() / (grassCount * 32), 1);
+                // repeated-add rounding, memoized for each sample count/column.
+                var countBit = 1u << grassCount;
+                var averageIndex = column * GrassAverageStride + grassCount;
+                if ((_grassAverageCounts[column] & countBit) == 0)
+                {
+                    var weighted = grassColor * 32;
+                    for (var i = 0; i < grassCount; i++) color += weighted;
+                    _grassAverages[averageIndex] = new Vector4(color.Xyz() / (grassCount * 32), 1);
+                    _grassAverageCounts[column] |= countBit;
+                }
+                return _grassAverages[averageIndex];
             }
             if (cachedInterior)
             {
@@ -166,6 +187,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             
             if (_cacheColorSamples && hasGrassColor)
             {
+                if (!ReferenceEquals(_grassRegions[column], RegionColor)) _grassAverageCounts[column] = 0;
                 _grassRegions[column] = RegionColor;
                 _grassColors[column] = grassColor;
             }
@@ -303,6 +325,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 _colorNoiseSet = new bool[_colorNoise.Length];
                 _grassRegions = new RegionColor[_colorNoise.Length];
                 _grassColors = new Vector4[_colorNoise.Length];
+                _grassAverages = ArrayPool<Vector4>.Shared.Rent(_colorNoise.Length * GrassAverageStride);
+                _grassAverageCounts = ArrayPool<uint>.Shared.Rent(_colorNoise.Length);
+                Array.Clear(_grassAverageCounts, 0, _colorNoise.Length);
                 var rows = CellWidth * _cellHeight;
                 _grassRows = ArrayPool<ulong>.Shared.Rent(rows);
                 _otherColorRows = ArrayPool<ulong>.Shared.Rent(rows);
@@ -314,21 +339,62 @@ namespace Hedra.Engine.Generation.ChunkSystem
             for (var z = 0; z < Chunk.BoundsZ; z += HorizontalStep) _cellStrideMask |= 1u << z;
             for (var x = 0; x <= Chunk.BoundsX; x += HorizontalStep)
             for (var y = FirstY; y <= LastY + VerticalStep; y += VerticalStep)
-            for (var z = 0; z <= Chunk.BoundsZ; z += HorizontalStep)
             {
-                var density = GetSampleOrNeighbour(x, y, z, out var type);
-                Samples[x * _cellHeight * CellWidth + (y - FirstY) * CellWidth + z] =
-                    new SampledBlock { Density = density, Type = type };
-                if (BuildSurfaceMasks && density > 0)
-                    _cellSignRows[x * _cellHeight + y - FirstY] |= 1UL << z;
-                if (_cacheColorSamples)
+                if (_bulkSampleRows && BuildSurfaceMasks && _sampleWidth == 1 && _sampleHeight == 1 && HorizontalStep == 1 && VerticalStep == 1)
                 {
-                    var row = x * _cellHeight + y - FirstY;
-                    if (type == BlockType.Grass) _grassRows[row] |= 1UL << z;
-                    else if (type != BlockType.Air && type != BlockType.Water && type != BlockType.None)
-                        _otherColorRows[row] |= 1UL << z;
+                    CacheUnitRow(Samples, x, y);
+                    continue;
+                }
+                for (var z = 0; z <= Chunk.BoundsZ; z += HorizontalStep)
+                {
+                    var density = GetSampleOrNeighbour(x, y, z, out var type);
+                    Samples[x * _cellHeight * CellWidth + (y - FirstY) * CellWidth + z] =
+                        new SampledBlock { Density = density, Type = type };
+                    if (BuildSurfaceMasks && density > 0)
+                        _cellSignRows[x * _cellHeight + y - FirstY] |= 1UL << z;
+                    if (_cacheColorSamples)
+                    {
+                        var row = x * _cellHeight + y - FirstY;
+                        if (type == BlockType.Grass) _grassRows[row] |= 1UL << z;
+                        else if (type != BlockType.Air && type != BlockType.Water && type != BlockType.None)
+                            _otherColorRows[row] |= 1UL << z;
+                    }
                 }
             }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Block ReadRowBlock(Chunk Source, int Index)
+        {
+            // Keep the original readiness check on every block sample.
+            if (!Source?.Landscape.BlocksSetted ?? true) return new Block(BlockType.None);
+            return Source[Index];
+        }
+
+        private void CacheUnitRow(SampledBlock* Samples, int X, int Y)
+        {
+            var row = X * _cellHeight + Y - _cellFirstY;
+            var destination = Samples + row * CellWidth;
+            // LOD 1 reads original blocks, with the same top clamp as GetSampleOrNeighbour.
+            // Resolve each source row once; its final sample comes from the positive-Z neighbor.
+            var sourceRow = (X & (Bounds - 1)) * _boundsY * _boundsZ + Math.Min(Y, _boundsY - 2) * _boundsZ;
+            var nx = (X >> 5) + 1;
+            var source = _neighbours[nx * 3 + 1];
+            var edge = _neighbours[nx * 3 + 2];
+            ulong signs = 0, grass = 0, other = 0;
+            for (var z = 0; z < CellWidth; z++)
+            {
+                var block = z < Bounds ? ReadRowBlock(source, sourceRow + z) : ReadRowBlock(edge, sourceRow);
+                var density = block.Density;
+                var type = block.Type;
+                destination[z] = new SampledBlock { Density = density, Type = type };
+                if (density > 0) signs |= 1UL << z;
+                if (type == BlockType.Grass) grass |= 1UL << z;
+                else if (type != BlockType.Air && type != BlockType.Water && type != BlockType.None) other |= 1UL << z;
+            }
+            _cellSignRows[row] = signs;
+            _grassRows[row] = grass;
+            _otherColorRows[row] = other;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -349,13 +415,33 @@ namespace Hedra.Engine.Generation.ChunkSystem
             _waterSignRows = new ulong[CellWidth * _waterHeight];
             for (var x = 0; x <= Chunk.BoundsX; x++)
             for (var y = FirstY; y <= LastY + 1; y++)
-            for (var z = 0; z <= Chunk.BoundsZ; z++)
             {
-                // Water uses original blocks even when terrain is interpolated at
-                // a coarser LOD, and does not clamp the top samples like terrain.
-                var type = GetNeighbourBlock(x, y, z).Type;
-                _waterTypes[(x * _waterHeight + y - FirstY) * CellWidth + z] = type;
-                if (type == BlockType.Water) _waterSignRows[x * _waterHeight + y - FirstY] |= 1UL << z;
+                // Water always uses original blocks and leaves the top sample unclamped.
+                if (_bulkSampleRows)
+                {
+                    var row = x * _waterHeight + y - FirstY;
+                    var sourceRow = (x & (Bounds - 1)) * _boundsY * _boundsZ + y * _boundsZ;
+                    var nx = (x >> 5) + 1;
+                    var source = _neighbours[nx * 3 + 1];
+                    var edge = _neighbours[nx * 3 + 2];
+                    ulong water = 0;
+                    for (var z = 0; z < CellWidth; z++)
+                    {
+                        var type = (z < Bounds ? ReadRowBlock(source, sourceRow + z) : ReadRowBlock(edge, sourceRow)).Type;
+                        _waterTypes[row * CellWidth + z] = type;
+                        if (type == BlockType.Water) water |= 1UL << z;
+                    }
+                    _waterSignRows[row] = water;
+                    continue;
+                }
+                for (var z = 0; z <= Chunk.BoundsZ; z++)
+                {
+                    // Water uses original blocks even when terrain is interpolated at
+                    // a coarser LOD, and does not clamp the top samples like terrain.
+                    var type = GetNeighbourBlock(x, y, z).Type;
+                    _waterTypes[(x * _waterHeight + y - FirstY) * CellWidth + z] = type;
+                    if (type == BlockType.Water) _waterSignRows[x * _waterHeight + y - FirstY] |= 1UL << z;
+                }
             }
         }
 
@@ -413,9 +499,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (_waterTypes != null) ArrayPool<BlockType>.Shared.Return(_waterTypes);
             if (_grassRows != null) ArrayPool<ulong>.Shared.Return(_grassRows);
             if (_otherColorRows != null) ArrayPool<ulong>.Shared.Return(_otherColorRows);
+            if (_grassAverages != null) ArrayPool<Vector4>.Shared.Return(_grassAverages);
+            if (_grassAverageCounts != null) ArrayPool<uint>.Shared.Return(_grassAverageCounts);
             _waterTypes = null;
             _grassRows = null;
             _otherColorRows = null;
+            _grassAverages = null;
+            _grassAverageCounts = null;
         }
 
         public bool TryCreateCell(ref GridCell Cell, int X, int Y, int Z, bool IsWater, int HorizontalStep,

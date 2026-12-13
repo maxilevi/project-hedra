@@ -222,15 +222,15 @@ namespace Hedra.Engine.Rendering
 
             Renderer.ActiveTexture(TextureUnit.Texture1);
             Renderer.BindTexture(TextureTarget.Texture3D, NoiseTexture.Id);
-            Shader["noiseTexture"] = 1;
+            Shader.SetUniform("noiseTexture", 1);
 
             if (GameSettings.Shadows)
             {
-                Shader["ShadowMVP"] = ShadowRenderer.ShadowMvp;
+                Shader.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, ShadowRenderer.ShadowFbo.TextureId[0]);
-                Shader["ShadowTex"] = 0;
-                Shader["ShadowDistance"] = ShadowRenderer.ShadowDistance;
+                Shader.SetUniform("ShadowTex", 0);
+                Shader.SetUniform("ShadowDistance", ShadowRenderer.ShadowDistance);
             }
         }
 
@@ -255,9 +255,9 @@ namespace Hedra.Engine.Rendering
                 DitherFogTextureShadows = new Vector4(Dither ? 1 : 0, ApplyFog ? 1 : 0, UseNoiseTexture ? 1 : 0,
                     GameSettings.Shadows ? 1 : 0)
             });
-            Shader["Outline"] = Outline ? 1 : 0;
-            Shader["OutlineColor"] = OutlineColor;
-            Shader["Time"] = Time.IndependentDeltaTime;
+            Shader.SetUniform("Outline", Outline ? 1 : 0);
+            Shader.SetUniform("OutlineColor", OutlineColor);
+            Shader.SetUniform("Time", Time.IndependentDeltaTime);
         }
 
         private void Bind()
@@ -280,7 +280,7 @@ namespace Hedra.Engine.Rendering
     }
 
     [StructLayout(LayoutKind.Explicit)]
-    public struct ObjectMeshBufferData
+    public struct ObjectMeshBufferData : IEquatable<ObjectMeshBufferData>
     {
         [FieldOffset(0)] public Matrix4x4 RotationMatrix;
         [FieldOffset(64)] public Matrix4x4 LocalRotationMatrix;
@@ -299,17 +299,20 @@ namespace Hedra.Engine.Rendering
 
         public override bool Equals(object obj)
         {
-            if (obj is ObjectMeshBufferData other)
-                return Alpha.Equals(other.Alpha) && Scale.Equals(other.Scale) && Position.Equals(other.Position) &&
-                       LocalRotationMatrix.Equals(other.LocalRotationMatrix) &&
-                       TransformationMatrix.Equals(other.TransformationMatrix) &&
-                       RotationPoint.Equals(other.RotationPoint) && RotationMatrix.Equals(other.RotationMatrix) &&
-                       LocalRotationPoint.Equals(other.LocalRotationPoint) &&
-                       BeforeRotation.Equals(other.BeforeRotation) && Tint.Equals(other.Tint) &&
-                       BaseTint.Equals(other.BaseTint) &&
-                       PlayerPosition.Equals(other.PlayerPosition) && IgnoreSSAO.Equals(other.IgnoreSSAO) &&
-                       DitherFogTextureShadows.Equals(other.DitherFogTextureShadows);
-            return false;
+            return obj is ObjectMeshBufferData other && Equals(other);
+        }
+
+        public bool Equals(ObjectMeshBufferData other)
+        {
+            return Alpha.Equals(other.Alpha) && Scale.Equals(other.Scale) && Position.Equals(other.Position) &&
+                   LocalRotationMatrix.Equals(other.LocalRotationMatrix) &&
+                   TransformationMatrix.Equals(other.TransformationMatrix) &&
+                   RotationPoint.Equals(other.RotationPoint) && RotationMatrix.Equals(other.RotationMatrix) &&
+                   LocalRotationPoint.Equals(other.LocalRotationPoint) &&
+                   BeforeRotation.Equals(other.BeforeRotation) && Tint.Equals(other.Tint) &&
+                   BaseTint.Equals(other.BaseTint) &&
+                   PlayerPosition.Equals(other.PlayerPosition) && IgnoreSSAO.Equals(other.IgnoreSSAO) &&
+                   DitherFogTextureShadows.Equals(other.DitherFogTextureShadows);
         }
     }
 }

@@ -28,7 +28,7 @@ namespace Hedra.Engine.EnvironmentSystem
         {
             MinDistance = MinDist;
             MaxDistance = MaxDist;
-            var data = new FogData(MinDist, MaxDist, GameSettings.Height * (1 - GameManager.Player.View.Pitch * .25f),
+            var data = new FogData(MinDist, MaxDist, GameSettings.RenderHeight * (1 - GameManager.Player.View.Pitch * .25f),
                 BottomColor = SkyManager.Sky.BotColor, SkyManager.Sky.TopColor);
             ShaderManager.FogUBO.Update(data);
         }

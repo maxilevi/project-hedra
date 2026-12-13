@@ -24,7 +24,7 @@ namespace Hedra.Engine.PhysicsSystem
     {
         private CollisionShape _cache;
 
-        private CollisionShape(Vector3[] Vertices, uint[] Indices)
+        internal CollisionShape(Vector3[] Vertices, uint[] Indices)
         {
             this.Vertices = Vertices ?? new Vector3[0];
             this.Indices = Indices ?? new uint[0];

@@ -46,20 +46,29 @@ namespace Hedra.Engine.Rendering.Core
 
         public static UBO<FogData> FogUBO { get; }
         public static UBO<LightSettings> LightsUBO { get; }
-        public static PointLight[] Lights => PointLights.ToArray();
+        public static PointLight[] Lights
+        {
+            get { lock (PointLights) return PointLights.ToArray(); }
+        }
 
         public static Vector3 LightColor
         {
-            get => _lightColor;
+            get { lock (PointLights) return _lightColor; }
             set
             {
-                if (_lightColor == value) return;
-                _lightColor = value;
+                lock (PointLights)
+                {
+                    if (_lightColor == value) return;
+                    _lightColor = value;
+                }
                 UpdateLights();
             }
         }
 
-        public static int UsedLights => PointLights.Count;
+        public static int UsedLights
+        {
+            get { lock (PointLights) return PointLights.Count; }
+        }
 
         public static Shader GetById(uint Id)
         {
@@ -95,10 +104,15 @@ namespace Hedra.Engine.Rendering.Core
         {
             void DoUpdate()
             {
-                var lights = new AlignedPointLight[MaxLights];
-                var actualLights = Lights;
-                for (var i = 0; i < actualLights.Length; ++i) lights[i] = new AlignedPointLight(actualLights[i]);
-                LightsUBO.Update(new LightSettings(lights, _lightColor, _lightPosition, UsedLights));
+                Span<AlignedPointLight> lights = stackalloc AlignedPointLight[MaxLights];
+                LightSettings settings;
+                lock (PointLights)
+                {
+                    var count = PointLights.Count;
+                    for (var i = 0; i < count; ++i) lights[i] = new AlignedPointLight(PointLights[i]);
+                    settings = new LightSettings(lights.Slice(0, count), _lightColor, _lightPosition, count);
+                }
+                LightsUBO.Update(settings);
             }
 
             if (Thread.CurrentThread.ManagedThreadId == Loader.Hedra.RenderingThreadId)
@@ -109,29 +123,31 @@ namespace Hedra.Engine.Rendering.Core
 
         public static PointLight GetAvailableLight(bool UseReserved = false)
         {
-            if (UsedLights >= MaxLights - (UseReserved ? 0 : ReservedLights)) return null;
-            var light = new PointLight
+            lock (PointLights)
             {
-                Radius = PointLight.DefaultRadius,
-                Color = Vector3.Zero,
-                Position = Vector3.Zero,
-                Locked = true
-            };
-            PointLights.Add(light);
-            return light;
+                if (PointLights.Count >= MaxLights - (UseReserved ? 0 : ReservedLights)) return null;
+                var light = new PointLight
+                {
+                    Radius = PointLight.DefaultRadius,
+                    Color = Vector3.Zero,
+                    Position = Vector3.Zero,
+                    Locked = true
+                };
+                PointLights.Add(light);
+                return light;
+            }
         }
 
         public static void UpdateLight(PointLight Light)
         {
-            if (!Light.Locked) PointLights.Remove(Light);
+            if (!Light.Locked)
+                lock (PointLights) PointLights.Remove(Light);
             UpdateLights();
         }
 
         public static void SetLightColorInTheSameThread(Vector3 Color)
         {
-            if (_lightColor == Color) return;
-            _lightColor = Color;
-            UpdateLights();
+            LightColor = Color;
         }
     }
 }

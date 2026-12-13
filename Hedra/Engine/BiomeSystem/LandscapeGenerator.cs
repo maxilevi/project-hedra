@@ -50,6 +50,7 @@ namespace Hedra.Engine.BiomeSystem
             var sampledDensity =
                 stackalloc float[(depth + OutOfChunkBorderSize) * (width + OutOfChunkBorderSize) * Chunk.BoundsY];
             var cutoffHeights = new float[depth * width];
+            var smallFrequencies = stackalloc float[depth * width];
             var hasWater = false;
             var hasPath = Parent.Biome.Generation.HasPaths;
             var hasRiver = Parent.Biome.Generation.HasRivers;
@@ -57,10 +58,11 @@ namespace Hedra.Engine.BiomeSystem
             var isRiverConstant = true;
 
             using (GenerationMetrics.Measure("define_first_pass"))
-                FirstPass(sampledDensity, pathMap, densityMultipliers, cutoffHeights, depth);
+                FirstPass(sampledDensity, pathMap, densityMultipliers, cutoffHeights, depth,
+                    SmallFrequencies: smallFrequencies);
             using (GenerationMetrics.Measure("define_second_pass"))
                 SecondPass(sampledBlocks, pathMap, depth, sampledDensity, densityMultipliers, cutoffHeights, ref hasWater,
-                    rng, hasRiver, ref isRiverConstant);
+                    rng, hasRiver, ref isRiverConstant, SmallFrequencies: smallFrequencies);
 
             using (GenerationMetrics.Measure("define_copy_blocks")) CopyBlocks(sampledBlocks, Blocks);
             if (Environment.GetEnvironmentVariable("HEDRA_VERIFY_TERRAIN") == "1")
@@ -73,12 +75,12 @@ namespace Hedra.Engine.BiomeSystem
         }
 
         private unsafe void FirstPass(float* sampledDensity, float[][] pathMap, float* densityMultipliers,
-            float[] cutoffHeights, int depth, bool Reference = false)
+            float[] cutoffHeights, int depth, bool Reference = false, float* SmallFrequencies = null)
         {
             const int border = OutOfChunkBorderSize / 2;
             var realDepth = depth + OutOfChunkBorderSize;
             var plateaus = World.WorldBuilding.GetPlateausFor(new Vector2(OffsetX, OffsetZ));
-            var landforms = World.WorldBuilding.GetLandformsFor(new Vector2(OffsetX, OffsetZ));
+            var landforms = World.WorldBuilding.GetLandformsFor(new Vector2(OffsetX, OffsetZ)).ToArray();
             var hasPlateaus = plateaus.Length > 0;
             float[][][] noise3D;
             float[][] heights;
@@ -92,15 +94,20 @@ namespace Hedra.Engine.BiomeSystem
             {
                 var position = new Vector2(x * Chunk.BlockSize + OffsetX, z * Chunk.BlockSize + OffsetZ);
                 var pathHeight = x >= 0 && z >= 0 && x < depth && z < depth && pathMap != null ? pathMap[x][z] : 0;
-                var landformHeight = HandleLandforms(position, landforms);
+                var landformHeight = Reference ? HandleLandformsReference(position, landforms) : HandleLandforms(position, landforms);
                 var calculatedHeight = CalculateHeight(x, z, heights, null, out _) + landformHeight;
                 var densityMultiplier = 1.0f;
                 var smallFrequency = SmallFrequency(position.X, position.Y);
+                if (SmallFrequencies != null && x >= 0 && z >= 0 && x < depth && z < depth)
+                    SmallFrequencies[x * depth + z] = smallFrequency;
                 var affectedByPlateau = hasPlateaus && IsAffectedByPlateau(position, plateaus);
                 var foundCutoff = false;
                 var abovePathDensity = CalculatePathDensity(pathHeight, BiomePool.SeaLevel + 2) * densityMultiplier;
                 var abovePathModifier = (float)Math.Pow(Mathf.Clamp(1f - abovePathDensity / BaseBiomeGenerationDesign.PathDepth, 0f, 1f), 2);
                 var abovePathHeight = calculatedHeight - abovePathDensity + (abovePathDensity > 0 ? smallFrequency : 0);
+                // A zero path contributes zero at every height. Reuse the
+                // constant path values instead of recalculating the lower band.
+                var varyingPathEnd = pathHeight == 0 ? 0 : BiomePool.SeaLevel + 2;
                 var fractionZ = ((z + border) & (noise3DScaleWidth - 1)) / (float)noise3DScaleWidth;
                 var zWeights = new Vector4(1 - fractionZ, 1 - fractionZ, fractionZ, fractionZ);
                 if (!Reference) CacheDensityColumn(x, z, noise3D, negativeX, positiveX);
@@ -110,7 +117,7 @@ namespace Hedra.Engine.BiomeSystem
                     var pathDensity = abovePathDensity;
                     var pathDensityModifier = abovePathModifier;
                     var heightAtPoint = abovePathHeight;
-                    if (Reference || y < BiomePool.SeaLevel + 2)
+                    if (Reference || y < varyingPathEnd)
                     {
                         pathDensity = CalculatePathDensity(pathHeight, y) * densityMultiplier;
                         pathDensityModifier = (float)Math.Pow(Mathf.Clamp(1f - pathDensity / BaseBiomeGenerationDesign.PathDepth, 0f, 1f), 2);
@@ -154,7 +161,7 @@ namespace Hedra.Engine.BiomeSystem
 
         private unsafe void SecondPass(SampledBlockWrapper sampledBlocks, float[][] pathMap, int depth,
             float* sampledDensity, float* densityMultipliers, float[] cutoffHeights, ref bool hasWater, Random rng,
-            bool hasRivers, ref bool isRiverConstant, bool Reference = false)
+            bool hasRivers, ref bool isRiverConstant, bool Reference = false, float* SmallFrequencies = null)
         {
             var dirtArray = FillDirt(depth, Parent.Biome.Generation);
             float[][] riverBorderMap = null;
@@ -175,7 +182,8 @@ namespace Hedra.Engine.BiomeSystem
                 var riverBorderHeight = riverBorderMap?[x][z] ?? 0;
                 var pathMultiplier = densityMultiplier;
                 var riverMultiplier = (1f - Math.Min(pathHeight, 1f)) * densityMultiplier;
-                var smallFrequency = SmallFrequency(position.X, position.Y);
+                var smallFrequency = SmallFrequencies == null ? SmallFrequency(position.X, position.Y)
+                    : SmallFrequencies[x * depth + z];
                 var bonusDensity = 0f;
                 var cutoff = cutoffHeights[x * depth + z];
                 var riverLevel = Math.Min(BiomePool.RiverWaterLevel, cutoff);
@@ -198,24 +206,9 @@ namespace Hedra.Engine.BiomeSystem
                 var highestNonAir = 0;
 
                 /* Water is built from the bottom up so we should not change this */
-                for (var y = 0; y < Chunk.Height; ++y)
+                var lowerBandEnd = Reference ? Chunk.Height : upperBand;
+                for (var y = 0; y < lowerBandEnd; ++y)
                 {
-                    if (!Reference && y >= upperBand)
-                    {
-                        var block = sampledBlocks[x, y, z];
-                        block->Density = sampledDensity[(x + sampledDensityOffset) * sampledDensityWidth * Chunk.Height
-                            + y * sampledDensityWidth + z + sampledDensityOffset]
-                            - upperRiverDensity * densityMultiplier + bonusDensity;
-                        block->Type = block->Density > 0 ? BlockType.Stone : BlockType.Air;
-                        if (block->Type != BlockType.Air)
-                        {
-                            HandlePathBlocks(y, block->Density, upperPathDensity, ref block->Type);
-                            HandleGroundworks(sampledBlocks, x, y, z, blockGroundworks.Length != 0, groundworkType);
-                            if (block->Type != BlockType.Air) highestNonAir = y;
-                        }
-                        continue;
-                    }
-
                     var pathDensity = CalculatePathDensity(pathHeight, y) * pathMultiplier;
                     var riverDensity =
                         (riverHeight > 0
@@ -243,6 +236,28 @@ namespace Hedra.Engine.BiomeSystem
                     if (Reference) HandleGroundworks(sampledBlocks, x, y, z, blockGroundworks);
                     else HandleGroundworks(sampledBlocks, x, y, z, blockGroundworks.Length != 0, groundworkType);
                     if (sampledBlocks[x, y, z]->Type != BlockType.Air) highestNonAir = y;
+                }
+
+                if (!Reference)
+                {
+                    // Path and groundwork selection is constant above the water
+                    // band. Resolve these material rules once per column.
+                    var solidType = upperPathDensity / BaseBiomeGenerationDesign.PathDepth > .99f
+                        ? BlockType.Path : BlockType.Stone;
+                    if (groundworkType != BlockType.None) solidType = groundworkType;
+                    var raiseFarmDirt = blockGroundworks.Length != 0 && solidType == BlockType.FarmDirt
+                        && (x + OffsetX) % 2 == 0;
+                    var riverDensity = upperRiverDensity * densityMultiplier;
+                    var density = sampledDensity + (x + sampledDensityOffset) * sampledDensityWidth * Chunk.Height
+                        + upperBand * sampledDensityWidth + z + sampledDensityOffset;
+                    var block = sampledBlocks[x, upperBand, z];
+                    for (var y = upperBand; y < Chunk.Height; ++y, density += sampledDensityWidth, block += depth)
+                    {
+                        block->Density = *density - riverDensity + bonusDensity;
+                        block->Type = block->Density > 0 ? solidType : BlockType.Air;
+                        if (block->Density > 0 && raiseFarmDirt) block->Density += .25f;
+                        if (block->Type != BlockType.Air) highestNonAir = y;
+                    }
                 }
 
                 if (Reference) GrassBlockPassReference(sampledBlocks, sampledDensity, x, z, makeDirt, depth);
@@ -318,8 +333,29 @@ namespace Hedra.Engine.BiomeSystem
         
         public static float HandleLandforms(Vector2 Position, IEnumerable<Landform> Landforms)
         {
-            return Landforms.Sum(landform => landform.Apply(Position));
+            if (Landforms == null) throw new ArgumentNullException(nameof(Landforms));
+            // Enumerable.Sum<float> accumulates in double precision. Keep that
+            // order/precision without allocating a capturing selector per column.
+            double sum = 0;
+            if (Landforms is IReadOnlyList<Landform> list)
+            {
+                for (var i = 0; i < list.Count; i++) sum += list[i].Apply(Position);
+            }
+            else
+                foreach (var landform in Landforms) sum += landform.Apply(Position);
+            return (float)sum;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static float HandleLandforms(Vector2 Position, Landform[] Landforms)
+        {
+            double sum = 0;
+            for (var i = 0; i < Landforms.Length; i++) sum += Landforms[i].Apply(Position);
+            return (float)sum;
+        }
+
+        private static float HandleLandformsReference(Vector2 Position, Landform[] Landforms) =>
+            Landforms.Sum(landform => landform.Apply(Position));
 
         private static void HandleStructures(Vector2 position, List<IGroundwork> groundworks,
             out IGroundwork[] blockGroundworks, ref float height, ref float riverMultiplier)

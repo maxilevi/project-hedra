@@ -1,5 +1,8 @@
 #version 330 core
 
+// Mirror position Z and alpha so source-alpha blending remains identical.
+layout(location = 3) out vec4 OutViewDepth;
+
 !include<"Includes/Sky.shader">
 
 in vec3 pass_color;
@@ -90,4 +93,5 @@ void main()
     /* 1.0 means SSR affects this fragment and SSAO doesn't */
     OutNormal = vec4(out_normal, 1.0) * useSSR;
     //OutColor = mix(OutColor, vec4(texture(depthMap, projectiveCoords).w, 0, 0, 1), pass_visibility);
+    OutViewDepth = vec4(OutPosition.zzz, OutPosition.w);
 }

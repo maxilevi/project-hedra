@@ -19,16 +19,16 @@ namespace Hedra.Engine.Rendering.Geometry
             IList<Vector3> Normals, HashSet<uint> IgnoreList, int Steps = 1, bool SmoothNormals = true)
         {
             ApplySmoothing(new ManagedSmoothingBuffer<uint>(Indices), new ManagedSmoothingBuffer<Vector3>(Vertices),
-                new ManagedSmoothingBuffer<Vector3>(Normals), IgnoreList, Steps, SmoothNormals);
+                new ManagedSmoothingBuffer<Vector3>(Normals), IgnoreList, Steps, SmoothNormals, false);
         }
 
         public static void ApplySmoothing(NativeVertexData Mesh, HashSet<uint> IgnoreList, int Steps = 1,
-            bool SmoothNormals = true)
+            bool SmoothNormals = true, bool UniqueTriangles = false)
         {
             // The core only allocates managed scratch arrays. Resolve all native
             // pointers once; no arena allocation/growth can invalidate them here.
             ApplySmoothing(new NativeSmoothingBuffer<uint>(Mesh.Indices), new NativeSmoothingBuffer<Vector3>(Mesh.Vertices),
-                new NativeSmoothingBuffer<Vector3>(Mesh.Normals), IgnoreList, Steps, SmoothNormals);
+                new NativeSmoothingBuffer<Vector3>(Mesh.Normals), IgnoreList, Steps, SmoothNormals, UniqueTriangles);
         }
 
         private interface ISmoothingBuffer<T> where T : unmanaged
@@ -58,20 +58,23 @@ namespace Hedra.Engine.Rendering.Geometry
         }
 
         private static void ApplySmoothing<TIndices, TVertices, TNormals>(TIndices Indices, TVertices Vertices,
-            TNormals Normals, HashSet<uint> IgnoreList, int Steps, bool SmoothNormals)
+            TNormals Normals, HashSet<uint> IgnoreList, int Steps, bool SmoothNormals, bool UniqueTriangles)
             where TIndices : struct, ISmoothingBuffer<uint>
             where TVertices : struct, ISmoothingBuffer<Vector3>
             where TNormals : struct, ISmoothingBuffer<Vector3>
         {
             var vertexCount = Vertices.Count;
-            var triangles = new List<IndexedTriangle>(Indices.Count / 3);
-            var unique = new HashSet<IndexedTriangle>();
+            var triangles = UniqueTriangles ? null : new List<IndexedTriangle>(Indices.Count / 3);
+            var unique = UniqueTriangles ? null : new HashSet<IndexedTriangle>();
             var counts = new int[vertexCount];
             for (var i = 0; i < Indices.Count; i += 3)
             {
                 var triangle = new IndexedTriangle { P1 = Indices[i], P2 = Indices[i + 1], P3 = Indices[i + 2] };
-                if (!unique.Add(triangle)) continue;
-                triangles.Add(triangle);
+                if (!UniqueTriangles)
+                {
+                    if (!unique.Add(triangle)) continue;
+                    triangles.Add(triangle);
+                }
                 counts[triangle.P1] += 2;
                 if (triangle.P2 != triangle.P1) counts[triangle.P2] += 2;
                 if (triangle.P3 != triangle.P1 && triangle.P3 != triangle.P2) counts[triangle.P3] += 2;
@@ -85,13 +88,19 @@ namespace Hedra.Engine.Rendering.Geometry
                 neighbours[write[Vertex]++] = First;
                 neighbours[write[Vertex]++] = Second;
             }
-            foreach (var triangle in triangles)
+            void AddTriangle(IndexedTriangle triangle)
             {
                 Add(triangle.P1, triangle.P2, triangle.P3);
                 if (triangle.P2 != triangle.P1) Add(triangle.P2, triangle.P1, triangle.P3);
                 // Preserve GetConnected's existing third-corner weighting, including self.
                 if (triangle.P3 != triangle.P1 && triangle.P3 != triangle.P2) Add(triangle.P3, triangle.P2, triangle.P3);
             }
+            if (UniqueTriangles)
+            {
+                for (var i = 0; i < Indices.Count; i += 3)
+                    AddTriangle(new IndexedTriangle { P1 = Indices[i], P2 = Indices[i + 1], P3 = Indices[i + 2] });
+            }
+            else foreach (var triangle in triangles) AddTriangle(triangle);
             var remaps = new VertexRemap[vertexCount];
             var groups = new int[vertexCount];
             var positions = new Dictionary<Vector3, int>(vertexCount);

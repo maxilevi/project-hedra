@@ -106,9 +106,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
             lock (Lock)
             {
                 var watchers = _chunkWatchers;
+                var context = new ChunkWatcher.UpdateContext();
                 for (var i = watchers.Count-1; i > -1; --i)
                 {
-                    watchers[i]?.Update();
+                    if (watchers[i] != null) watchers[i].Update(ref context);
                     if (watchers[i]?.Disposed ?? false)
                     {
                         _chunkWatchers.Remove(watchers[i]);

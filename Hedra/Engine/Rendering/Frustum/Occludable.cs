@@ -90,21 +90,17 @@ namespace Hedra.Engine.Rendering.Frustum
 
         private void Draw()
         {
-            Renderer.Disable(EnableCap.CullFace);
-
-            Passthrough["Scale"] = Max - Min;
-            Passthrough["Position"] = Min;
+            Passthrough.SetUniform("Scale", Max - Min);
+            Passthrough.SetUniform("Position", Min);
             Renderer.DrawElements(PrimitiveType.Triangles, BasicGeometry.CubeIndicesVBO.Count,
                 DrawElementsType.UnsignedShort, IntPtr.Zero);
-
-            Renderer.Enable(EnableCap.CullFace);
         }
 
         public static void Bind()
         {
             Renderer.ColorMask(false, false, false, false);
             Renderer.DepthMask(false);
-            Renderer.Enable(EnableCap.CullFace);
+            Renderer.Disable(EnableCap.CullFace);
             Passthrough.Bind();
             BasicGeometry.CubeVAO.Bind();
             BasicGeometry.CubeIndicesVBO.Bind();
@@ -114,6 +110,7 @@ namespace Hedra.Engine.Rendering.Frustum
         {
             Renderer.ColorMask(true, true, true, true);
             Renderer.DepthMask(true);
+            Renderer.Enable(EnableCap.CullFace);
             BasicGeometry.CubeVAO.Unbind();
             BasicGeometry.CubeIndicesVBO.Unbind();
             Passthrough.Unbind();

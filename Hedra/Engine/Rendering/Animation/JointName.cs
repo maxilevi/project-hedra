@@ -1,10 +1,11 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 
 namespace Hedra.Engine.Rendering.Animation;
 
-public struct JointName
+public struct JointName : IEquatable<JointName>
 {
     private uint _id;
     public string Name { get; }

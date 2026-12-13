@@ -8,7 +8,7 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace Hedra.Engine.Rendering
 {
-    public class Cubemap
+    public class Cubemap : IDisposable
     {
         public Cubemap(IList<Image<Rgba32>> TextureArray, bool Dispose = true)
         {
@@ -46,7 +46,15 @@ namespace Hedra.Engine.Rendering
             Renderer.BindTexture(TextureTarget.TextureCubeMap, 0);
         }
 
-        public uint TextureId { get; }
+        public uint TextureId { get; private set; }
+
+        public void Dispose()
+        {
+            if (TextureId == 0) return;
+            var id = TextureId;
+            TextureId = 0;
+            Hedra.Engine.Management.Executer.ExecuteOnMainThread(() => Renderer.Provider.DeleteTextures(1, new[] { id }));
+        }
 
         public void Bind()
         {

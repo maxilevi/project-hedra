@@ -34,6 +34,7 @@ namespace Hedra.Engine.Rendering.Core
         void BufferSubData<T>(BufferTarget Target, IntPtr Ptr0, IntPtr Offset, T[] Data) where T : unmanaged;
         FramebufferErrorCode CheckFramebufferStatus(FramebufferTarget Target);
         void Clear(ClearBufferMask Mask);
+        void ClearColorBuffer(int DrawBuffer, int SourceComponent);
         void ClearColor(Vector4 DrawingColor);
         void ColorMask(bool B0, bool B1, bool B2, bool B3);
         void CompileShader(uint Program);
@@ -54,6 +55,7 @@ namespace Hedra.Engine.Rendering.Core
         void Disable(EnableCap Cap);
         void DisableVertexAttribArray(uint N);
         void DrawArrays(PrimitiveType Type, int Offset, int Count);
+        void DrawArraysInstanced(PrimitiveType Type, int Offset, int Count, int Instances);
         void DrawBuffer(DrawBufferMode Mode);
         void DrawBuffers(int N, GLDrawBuffersEnum[] Enums);
         void DrawElements(PrimitiveType Primitive, int Count, DrawElementsType Type, IntPtr Indices);

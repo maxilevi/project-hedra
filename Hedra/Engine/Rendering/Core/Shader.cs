@@ -9,6 +9,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Hedra.Engine.IO;
 using Hedra.Engine.Management;
@@ -32,6 +33,12 @@ namespace Hedra.Engine.Rendering.Core
         private readonly Dictionary<string, MappingType> _mappingTypes;
         private readonly List<ShaderOutput> _outputs;
         private readonly ShaderData _vertexShader;
+        private IGLProvider _builtinProvider;
+        private UniformMapping _builtinModelView;
+        private UniformMapping _builtinModelViewProjection;
+        private bool _builtinsKnown;
+        private bool _builtinStateValid;
+        private ulong _cameraMatrixVersion;
 
         static Shader()
         {
@@ -68,14 +75,15 @@ namespace Hedra.Engine.Rendering.Core
             get => _arrayMappings.ContainsKey(Key) ? _arrayMappings[Key].Values : _mappings[Key].Value;
             set
             {
-                if (_arrayMappings.ContainsKey(Key))
+                if (_arrayMappings.TryGetValue(Key, out var arrayMapping))
                 {
+                    if (value is Matrix4x4[] matrices && arrayMapping.TryLoadMatrices(matrices, matrices.Length)) return;
                     var asArray = (Array)value;
                     var pool = ArrayPool<object>.Shared;
                     var temp = pool.Rent(asArray.Length);
                     var i = 0;
                     foreach (var obj in asArray) temp[i++] = obj;
-                    _arrayMappings[Key].Load(temp, asArray.Length);
+                    arrayMapping.Load(temp, asArray.Length);
                     pool.Return(temp);
                 }
                 else
@@ -102,16 +110,58 @@ namespace Hedra.Engine.Rendering.Core
                     {
                         _mappings[Key].Value = value;
                         _mappings[Key].Loaded = true;
+                        if (Key == ShaderManager.ModelViewMatrixName || Key == ShaderManager.ModelViewProjectionName)
+                            _builtinStateValid = false;
                         LoadMapping(_mappings[Key]);
                     }
                 }
             }
         }
 
+        // Draw paths can avoid boxing and repeated driver calls for value uniforms.
+        // The object indexer keeps its existing assignment semantics, including arrays.
+        public void SetUniform<T>(string Key, T Value) where T : unmanaged
+        {
+            if (typeof(T) != typeof(int) && typeof(T) != typeof(float) && typeof(T) != typeof(double) &&
+                typeof(T) != typeof(Vector2) && typeof(T) != typeof(Vector3) && typeof(T) != typeof(Vector4) &&
+                typeof(T) != typeof(Matrix4x4))
+                throw new ArgumentException($"Unsupported uniform value type {typeof(T).Name}");
+            if (!_mappings.TryGetValue(Key, out var mapping))
+            {
+                if (_arrayMappings.ContainsKey(Key))
+                    throw new ArgumentException($"Use the object indexer to upload uniform array {Key}");
+                var location = Renderer.GetUniformLocation(ShaderId, Key);
+#if DEBUG
+                if (location == -1) throw new ArgumentException($"Uniform {Key} does not exist in shader");
+#endif
+                mapping = new UniformMapping(location, null, _mappingTypes[Key]);
+                _mappings.Add(Key, mapping);
+            }
+#if DEBUG
+            if (Renderer.GetInteger(GetPName.CurrentProgram) != ShaderId)
+                throw new ArgumentException("Uniforms need to be uploaded when the owner's shader is bound.");
+#endif
+            if (ShaderId != Renderer.ShaderBound)
+                throw new ArgumentException("Uniforms need to be uploaded when the owner's shader is bound.");
+
+            var provider = Renderer.Provider;
+            if (mapping.Matches(Value, provider)) return;
+            mapping.Loaded = false;
+            mapping.SetValue(Value);
+            if (Key == ShaderManager.ModelViewMatrixName || Key == ShaderManager.ModelViewProjectionName)
+                _builtinStateValid = false;
+            LoadMapping(mapping);
+            // A failed upload must remain dirty so the next call retries.
+            mapping.MarkLoaded<T>(provider);
+        }
+
         public void Dispose()
         {
-            ShaderManager.UnregisterShader(this);
+            if (ShaderId == 0) return;
+            if (Renderer.ShaderBound == (uint)ShaderId) Renderer.BindShader(0);
             Renderer.DeleteProgram(ShaderId);
+            ShaderManager.UnregisterShader(this);
+            ShaderId = 0;
         }
 
         public static event ShaderChangeEvent ShaderChanged;
@@ -182,6 +232,8 @@ namespace Hedra.Engine.Rendering.Core
                 _outputs.Clear();
                 _inputs.Clear();
                 _mappingTypes.Clear();
+                _builtinsKnown = _builtinStateValid = false;
+                _builtinModelView = _builtinModelViewProjection = null;
                 CompileShaders(_vertexShader, _geometryShader, _fragmentShader);
                 ShaderReloaded?.Invoke();
             }
@@ -304,6 +356,12 @@ namespace Hedra.Engine.Rendering.Core
             }
         }
 
+        internal bool TryGetCachedUniform(string Key, out object Value)
+        {
+            if (_mappings.TryGetValue(Key, out var mapping)) { Value = mapping.Value; return true; }
+            Value = null; return false;
+        }
+
         public bool HasUniform(string Key)
         {
             if (!_knownMappings.ContainsKey(Key))
@@ -316,36 +374,36 @@ namespace Hedra.Engine.Rendering.Core
             switch (Mapping.Type)
             {
                 case MappingType.Integer:
-                    if (Mapping.Value is int)
-                        Renderer.Uniform1(Mapping.Location, (int)Mapping.Value);
+                    if (Mapping.IsIntegerValue)
+                        Renderer.Uniform1(Mapping.Location, Mapping.GetValue<int>());
                     else
-                        Renderer.Uniform1(Mapping.Location, (float)Mapping.Value);
+                        Renderer.Uniform1(Mapping.Location, Mapping.GetValue<float>());
                     break;
                 case MappingType.Double:
-                    Renderer.Uniform1(Mapping.Location, (double)Mapping.Value);
+                    Renderer.Uniform1(Mapping.Location, Mapping.GetValue<double>());
                     break;
                 case MappingType.Float:
-                    Renderer.Uniform1(Mapping.Location, (float)Mapping.Value);
+                    Renderer.Uniform1(Mapping.Location, Mapping.GetValue<float>());
                     break;
                 case MappingType.Vector2:
-                    Renderer.Uniform2(Mapping.Location, (Vector2)Mapping.Value);
+                    Renderer.Uniform2(Mapping.Location, Mapping.GetValue<Vector2>());
                     break;
                 case MappingType.Vector3:
-                    Renderer.Uniform3(Mapping.Location, (Vector3)Mapping.Value);
+                    Renderer.Uniform3(Mapping.Location, Mapping.GetValue<Vector3>());
                     break;
                 case MappingType.Vector4:
-                    Renderer.Uniform4(Mapping.Location, (Vector4)Mapping.Value);
+                    Renderer.Uniform4(Mapping.Location, Mapping.GetValue<Vector4>());
                     break;
                 case MappingType.Matrix4:
-                    var matrix4 = (Matrix4x4)Mapping.Value;
+                    var matrix4 = Mapping.MatrixValue;
                     Renderer.UniformMatrix4x4(Mapping.Location, false, ref matrix4);
                     break;
                 case MappingType.Matrix3:
-                    var matrix3X3 = (Matrix4x4)Mapping.Value;
+                    var matrix3X3 = Mapping.GetValue<Matrix4x4>();
                     Renderer.UniformMatrix3(Mapping.Location, false, ref matrix3X3);
                     break;
                 case MappingType.Matrix2:
-                    var matrix2 = (Matrix4x4)Mapping.Value;
+                    var matrix2 = Mapping.GetValue<Matrix4x4>();
                     Renderer.UniformMatrix2(Mapping.Location, false, ref matrix2);
                     break;
                 default:
@@ -355,11 +413,48 @@ namespace Hedra.Engine.Rendering.Core
 
         private void LoadBuiltinUniforms()
         {
-            if (HasUniform(ShaderManager.ModelViewMatrixName))
-                this[ShaderManager.ModelViewMatrixName] = Renderer.ModelViewMatrix;
+            var provider = Renderer.Provider;
+            var version = Renderer.CameraMatrixVersion;
+            var force = !ReferenceEquals(_builtinProvider, provider);
+            if (_builtinStateValid && _cameraMatrixVersion == version && !force) return;
+            if (!_builtinsKnown)
+            {
+                _builtinModelView = FindBuiltinMapping(ShaderManager.ModelViewMatrixName);
+                _builtinModelViewProjection = FindBuiltinMapping(ShaderManager.ModelViewProjectionName);
+                _builtinsKnown = true;
+            }
+            if (_builtinModelView != null)
+                LoadBuiltinMatrix(_builtinModelView, Renderer.ModelViewMatrix, force);
+            if (_builtinModelViewProjection != null)
+                LoadBuiltinMatrix(_builtinModelViewProjection, Renderer.ModelViewProjectionMatrix, force);
+            _builtinProvider = provider;
+            _cameraMatrixVersion = version;
+            _builtinStateValid = true;
+        }
 
-            if (HasUniform(ShaderManager.ModelViewProjectionName))
-                this[ShaderManager.ModelViewProjectionName] = Renderer.ModelViewProjectionMatrix;
+        private UniformMapping FindBuiltinMapping(string Key)
+        {
+            if (!HasUniform(Key)) return null;
+            if (!_mappings.TryGetValue(Key, out var mapping))
+            {
+                mapping = new UniformMapping(Renderer.GetUniformLocation(ShaderId, Key), null, MappingType.Matrix4);
+                _mappings.Add(Key, mapping);
+            }
+            return mapping;
+        }
+
+        private static void LoadBuiltinMatrix(UniformMapping mapping, Matrix4x4 Value, bool Force)
+        {
+            if (!Force && mapping.Loaded)
+            {
+                var previous = mapping.MatrixValue;
+                // Numeric equality would conflate signed zero and NaN payloads.
+                if (MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref previous, 1))
+                    .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref Value, 1)))) return;
+            }
+            Renderer.UniformMatrix4x4(mapping.Location, false, ref Value);
+            mapping.SetMatrixValue(Value);
+            mapping.Loaded = true;
         }
 
         public void Bind()

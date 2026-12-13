@@ -41,6 +41,7 @@ namespace Hedra.Engine.Rendering.Core
         public static Matrix4x4 ModelViewMatrix { get; private set; }
         public static Matrix4x4 ViewMatrix { get; private set; }
         public static Matrix4x4 ProjectionMatrix { get; private set; }
+        internal static ulong CameraMatrixVersion { get; private set; }
         public static CapHandler CapHandler { get; }
         //public static TextureHandler TextureHandler { get; }
         public static ShaderHandler ShaderHandler { get; }
@@ -91,6 +92,14 @@ namespace Hedra.Engine.Rendering.Core
             DrawAsserter.AssertDrawElements(Primitive, Count, Type, Indices);
 #endif
             Provider.DrawElements(Primitive, Count, Type, Indices);
+        }
+
+        public static void DrawArraysInstanced(PrimitiveType Type, int Offset, int Count, int Instances)
+        {
+#if DEBUG
+            DrawAsserter.AssertDrawArrays(Type, Offset, Count);
+#endif
+            Provider.DrawArraysInstanced(Type, Offset, Count, Instances);
         }
 
         public static void DrawElementsInstanced(PrimitiveType Primitive, int Count, DrawElementsType Type,
@@ -185,6 +194,7 @@ namespace Hedra.Engine.Rendering.Core
         private static void RebuildMVP()
         {
             ModelViewProjectionMatrix = ModelViewMatrix * ProjectionMatrix;
+            unchecked { CameraMatrixVersion++; }
         }
 
         public static void DrawBuffer(DrawBufferMode Mode)
@@ -263,6 +273,11 @@ namespace Hedra.Engine.Rendering.Core
         public static void ClearColor(Vector4 DrawingColor)
         {
             Provider.ClearColor(DrawingColor);
+        }
+
+        internal static void ClearColorBuffer(int DrawBuffer, int SourceComponent)
+        {
+            Provider.ClearColorBuffer(DrawBuffer, SourceComponent);
         }
 
         public static void ColorMask(bool B0, bool B1, bool B2, bool B3)
@@ -531,6 +546,13 @@ namespace Hedra.Engine.Rendering.Core
         public static void UniformMatrix4x4(int Location, bool Transpose, ref Matrix4x4 Uniform)
         {
             Provider.UniformMatrix4x4(Location, Transpose, ref Uniform);
+        }
+
+        public static bool TryUniformMatrix4x4Array(int Location, bool Transpose, ReadOnlySpan<Matrix4x4> Uniform)
+        {
+            if (!(Provider is IMatrixArrayGLProvider provider)) return false;
+            provider.UniformMatrix4x4Array(Location, Transpose, Uniform);
+            return true;
         }
 
         public static void VertexAttribDivisor(int V0, int V1)

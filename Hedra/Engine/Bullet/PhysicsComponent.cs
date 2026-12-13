@@ -38,9 +38,11 @@ namespace Hedra.Engine.Bullet
         private readonly PhysicsObjectInformation _mainInformation;
 
         private readonly PhysicsComponentMotionState _motionState;
-        private readonly AllHitsRayResultCallback _rayResult;
+        private readonly NavigationRayCallback _rayResult;
         private readonly RigidBody _sensor;
         private readonly PhysicsObjectInformation _sensorInformation;
+        private readonly OnContactEvent _collisionHandler;
+        private readonly OnContactEvent _separationHandler;
         private Vector3 _accumulatedMovement;
         private Vector3 _gravity;
         private Vector3 _gravityDirection;
@@ -98,13 +100,13 @@ namespace Hedra.Engine.Bullet
                 _sensor.Gravity = BulletSharp.Math.Vector3.Zero;
             }
 
-            var from = BulletSharp.Math.Vector3.Zero;
-            var to = BulletSharp.Math.Vector3.Zero;
-            _rayResult = new AllHitsRayResultCallback(from, to);
+            _rayResult = new NavigationRayCallback(_body, _sensor);
             _motionState.OnUpdated += UpdateSensor;
             BulletPhysics.OnRigidbodyReAdded += OnRigidbodyReAdded;
-            BulletPhysics.OnCollision += OnCollision;
-            BulletPhysics.OnSeparation += OnSeparation;
+            _collisionHandler = OnCollision;
+            _separationHandler = OnSeparation;
+            BulletPhysics.OnCollision += _collisionHandler;
+            BulletPhysics.OnSeparation += _separationHandler;
         }
 
         public float FallTime { get; private set; }
@@ -259,21 +261,15 @@ namespace Hedra.Engine.Bullet
         {
             bool DoRaycast(Vector3 From)
             {
-                BulletPhysics.ResetCallback(_rayResult);
+                _rayResult.Reset();
                 /*
                  * We don't include the terrain in the raycast hit
                  * But we include the sensors so we get more accuracy on where the other characters are
                  */
-                _rayResult.CollisionFilterMask = (int)(CollisionFilterGroups.StaticFilter |
-                                                       CollisionFilterGroups.CharacterFilter |
-                                                       CollisionFilterGroups.SensorTrigger);
                 var from = From.Compatible() - BulletSharp.Math.Vector3.UnitY * 4;
                 var to = from + BulletSharp.Math.Vector3.UnitY * 4;
-                _rayResult.RayFromWorld = from;
-                _rayResult.RayToWorld = to;
                 BulletPhysics.Raycast(ref from, ref to, _rayResult);
-                return _rayResult.CollisionObjects.Count(
-                    C => !ReferenceEquals(C, _sensor) && !ReferenceEquals(C, _body)) > 0;
+                return _rayResult.Found;
             }
 
             _body.CollisionShape.GetAabb(Matrix.Identity, out var aabbMin, out var aabbMax);
@@ -341,8 +337,8 @@ namespace Hedra.Engine.Bullet
             BulletPhysics.RemoveAndDispose(_body);
             BulletPhysics.RemoveAndDispose(_sensor);
             BulletPhysics.OnRigidbodyReAdded -= OnRigidbodyReAdded;
-            BulletPhysics.OnCollision -= OnCollision;
-            BulletPhysics.OnSeparation -= OnSeparation;
+            BulletPhysics.OnCollision -= _collisionHandler;
+            BulletPhysics.OnSeparation -= _separationHandler;
         }
 
         private void OnRigidbodyReAdded(RigidBody Body)
@@ -356,6 +352,11 @@ namespace Hedra.Engine.Bullet
             if (!ReferenceEquals(Object0, _sensor) && !ReferenceEquals(Object1, _sensor)) return;
             var other = ReferenceEquals(Object0, _sensor) ? Object1 : Object0;
             if (!ReferenceEquals(other, _body)) _sensorContacts++;
+        }
+
+        internal CollisionObject SensorForContactHandler(OnContactEvent Handler)
+        {
+            return Handler == _collisionHandler || Handler == _separationHandler ? _sensor : null;
         }
 
         private void OnSeparation(CollisionObject Object0, CollisionObject Object1)

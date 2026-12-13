@@ -9,6 +9,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Hedra.Engine.Rendering.Core;
+using Hedra.Engine.Management;
+using Hedra.Engine.Rendering.Shaders;
 using Hedra.Engine.Windowing;
 using Hedra.Game;
 using Hedra.Numerics;
@@ -24,14 +26,22 @@ namespace Hedra.Engine.Rendering.Effects
     {
         public const int SampleCount = 64;
         public int AOSampler;
+        public int PresentUniform;
         public int ColorSampler;
         public FBO FirstPass;
         public Shader FirstPassShader;
+        private readonly Shader _generalKernel;
+        public Shader PerspectivePassShader { get; }
+        public bool UsePerspectiveKernel { get; set; } = true;
         public int Intensity;
         public int NormalSampler;
         public int PositionSampler;
         public int ProjectionUniform;
         public int RandomSampler;
+        public FBO DepthPass;
+        public Shader DepthPassShader;
+        public int DepthSourceSampler;
+        public int KernelDepthSampler;
         public uint RandomTex;
         public float[] Samples;
         public int SamplesUniform;
@@ -40,11 +50,27 @@ namespace Hedra.Engine.Rendering.Effects
         public FBO ThirdPass;
         public Shader ThirdPassShader;
         public FBO WaterPass;
+        private bool _directDepth = true;
+        private bool _disposed;
+
+        public bool UseDirectDepth
+        {
+            get => _directDepth;
+            set { _directDepth = value; FirstPass.EnableSharedColor(value); }
+        }
 
         public DeferedRenderer()
         {
             FirstPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass1.frag");
+            _generalKernel = FirstPassShader;
+            PerspectivePassShader = Shader.Build(new ShaderData {
+                Name = "SSAO.vert", Path = "Shaders/SSAO.vert", Source = AssetManager.ReadShader("Shaders/SSAO.vert")
+            }, null, new ShaderData {
+                Name = "SSAO-Pass1-perspective.frag", Path = "Shaders/SSAO-Pass1.frag",
+                Source = PerspectiveSource(), SourceFinder = PerspectiveSource
+            });
             SecondPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass3.frag");
+            DepthPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Depth.frag");
             //ThirdPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass3.frag");
 
             var attachments = new FramebufferAttachment[3];
@@ -57,11 +83,13 @@ namespace Hedra.Engine.Rendering.Effects
             formats[1] = PixelInternalFormat.Rgba32f;
             formats[2] = PixelInternalFormat.Rgba32f;
 
-            FirstPass = new FBO(new Size(GameSettings.Width, GameSettings.Height), attachments, formats, false, false,
+            FirstPass = new FBO(new Size(GameSettings.RenderWidth, GameSettings.RenderHeight), attachments, formats, false, false,
                 0, true);
-            //ThirdPass = new FBO(GameSettings.Width, GameSettings.Height, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rgb32f);
-            SecondPass = new FBO(GameSettings.Width, GameSettings.Height, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rgb32f);
-            WaterPass = new FBO(GameSettings.Width / 4, GameSettings.Height / 4);
+            //ThirdPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rgb32f);
+            SecondPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
+            DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rg32f);
+            FirstPass.AttachSharedColor(DepthPass.TextureId[0], 2);
+            WaterPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);
 
             #region SETUP UNIFORMS & TEXTURES
 
@@ -69,13 +97,16 @@ namespace Hedra.Engine.Rendering.Effects
             PositionSampler = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Position1");
             NormalSampler = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Normal2");
             RandomSampler = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Random3");
+            DepthSourceSampler = Renderer.GetUniformLocation(DepthPassShader.ShaderId, "Position");
+            KernelDepthSampler = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "SampleDepth");
             ProjectionUniform = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Projection");
             ColorSampler = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "ColorInput");
             AOSampler = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "SSAOInput");
+            PresentUniform = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "PresentDirect");
             Intensity = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Intensity");
 
             var gen = new Random();
-            var bmp = new Image<Rgba32>(4, 4);
+            using var bmp = new Image<Rgba32>(4, 4);
             for (var x = 0; x < 4; x++)
             for (var y = 0; y < 4; y++)
             {
@@ -127,11 +158,58 @@ namespace Hedra.Engine.Rendering.Effects
             #endregion
         }
 
+        private static string PerspectiveSource()
+        {
+            var source = AssetManager.ReadShader("Shaders/SSAO-Pass1.frag");
+            return source.Insert(source.IndexOf('\n') + 1, "#define SSAO_PERSPECTIVE\n");
+        }
+
+        internal Shader BindKernel(ref Matrix4x4 Projection)
+        {
+            // The specialized shader omits only terms that are zero for this layout.
+            // Keep caller-supplied kernels and asymmetric/orthographic cameras on the general path.
+            var perspective = UsePerspectiveKernel && ReferenceEquals(FirstPassShader, _generalKernel) &&
+                Projection.M21 == 0 && Projection.M31 == 0 && Projection.M41 == 0 &&
+                Projection.M12 == 0 && Projection.M32 == 0 && Projection.M42 == 0 &&
+                Projection.M14 == 0 && Projection.M24 == 0 && Projection.M34 == -1 && Projection.M44 == 0 &&
+                float.IsFinite(Projection.M11) && float.IsFinite(Projection.M22) &&
+                float.IsFinite(Projection.M33) && float.IsFinite(Projection.M43);
+            var shader = perspective ? PerspectivePassShader : FirstPassShader;
+            shader.Bind();
+            if (perspective)
+            {
+                shader.SetUniform("Position1", 0); shader.SetUniform("Normal2", 1);
+                shader.SetUniform("Random3", 2); shader.SetUniform("SampleDepth", 3);
+                shader.SetUniform("Projection", Projection);
+            }
+            else
+            {
+                Renderer.Uniform1(PositionSampler, 0); Renderer.Uniform1(NormalSampler, 1);
+                Renderer.Uniform1(RandomSampler, 2); Renderer.Uniform1(KernelDepthSampler, 3);
+                Renderer.UniformMatrix4x4(ProjectionUniform, false, ref Projection);
+            }
+            return shader;
+        }
+
         public void Dispose()
         {
+            if (_disposed) return;
             FirstPass.Dispose();
             //ThirdPass.Dispose();
             SecondPass.Dispose();
+            DepthPass.Dispose();
+            WaterPass.Dispose();
+            FirstPassShader.Dispose();
+            _generalKernel.Dispose();
+            PerspectivePassShader.Dispose();
+            SecondPassShader.Dispose();
+            DepthPassShader.Dispose();
+            if (RandomTex != 0)
+            {
+                Renderer.Provider.DeleteTexture(RandomTex);
+                RandomTex = 0;
+            }
+            _disposed = true;
         }
     }
 }

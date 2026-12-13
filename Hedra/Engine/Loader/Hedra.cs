@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hedra.API;
 using Hedra.Core;
+using Hedra.Engine.EnvironmentSystem;
 using Hedra.Engine.Bullet;
 using Hedra.Engine.CacheSystem;
 using Hedra.Engine.Game;
@@ -42,7 +43,6 @@ namespace Hedra.Engine.Loader
     public class Hedra : HedraWindow, IHedra
     {
         private DebugInfoProvider _debugProvider;
-        private bool _forcingResize;
         private float _lastValue = float.MinValue;
         private int _passedFrames;
         private double _passedMillis;
@@ -108,7 +108,6 @@ namespace Hedra.Engine.Loader
             _wasLoading = true;
             _debugProvider = new DebugInfoProvider();
             _splashScreen = new SplashScreen();
-            Program.GameWindow.WindowState = WindowState.Maximized;
 
             using (StartupMetrics.Measure("compatibility")) CompatibilityManager.Load();
             using (StartupMetrics.Measure("renderer_allocation")) GameLoader.AllocateMemory();
@@ -167,7 +166,6 @@ namespace Hedra.Engine.Loader
                     Window.ClearContext();
                     Window.IsContextControlDisabled = false;
                     _splashScreen.Disable();
-                    Window.WindowBorder = WindowBorder.Resizable;
                     StartupMetrics.Ready();
                 }
                 catch (Exception e)
@@ -203,6 +201,7 @@ namespace Hedra.Engine.Loader
             if (RenderingThreadId != MainThreadId)
                 MakeGLContextCurrent();
 
+            FrameGpuProfiler.BeginUpdate();
             GenerationBenchmark.Update();
             var profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // Asset loading and a suspended window must not become minutes of
@@ -251,6 +250,7 @@ namespace Hedra.Engine.Loader
             Steam.Update();
             AnalyticsManager.PlayTime += (float)Delta;
             FrameChanged?.Invoke();
+            FrameGpuProfiler.EndUpdate();
             if (_profileFrames)
             {
                 _profileUpdateTicks += System.Diagnostics.Stopwatch.GetTimestamp() - profileStart;
@@ -264,10 +264,21 @@ namespace Hedra.Engine.Loader
             if (RenderingThreadId != MainThreadId)
                 MakeGLContextCurrent();
 
+            var size = Window.FramebufferSize;
+            if (Window.WindowState == WindowState.Minimized || size.X <= 0 || size.Y <= 0) return;
+            if (GameSettings.DeviceWidth != size.X || GameSettings.DeviceHeight != size.Y)
+            {
+                GameSettings.DeviceWidth = size.X;
+                GameSettings.DeviceHeight = size.Y;
+                DrawManager.UIRenderer.Adjust();
+            }
+            DrawManager.Resize();
             var profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            FrameGpuProfiler.BeginFrame();
             Renderer.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit | ClearBufferMask.StencilBufferBit);
             DrawManager.Draw();
             _debugProvider.Draw();
+            FrameGpuProfiler.EndFrame();
             if (_profileFrames)
             {
                 _profileRenderTicks += System.Diagnostics.Stopwatch.GetTimestamp() - profileStart;
@@ -285,9 +296,9 @@ namespace Hedra.Engine.Loader
 
         protected override void Resize(Vector2D<int> NewSize)
         {
+            if (NewSize.X <= 0 || NewSize.Y <= 0) return;
             GameSettings.SurfaceWidth = NewSize.X;
             GameSettings.SurfaceHeight = NewSize.Y;
-            DrawManager.UIRenderer.Adjust();
         }
 
         protected override void FocusChanged(bool IsFocused)
@@ -301,6 +312,7 @@ namespace Hedra.Engine.Loader
 
         protected override void Unload()
         {
+            FrameGpuProfiler.Dispose();
             AssetManager.Dispose();
             if (!_splashScreen.FinishedLoading) return;
             if (!GenerationBenchmark.Enabled)
@@ -310,6 +322,7 @@ namespace Hedra.Engine.Loader
             }
             Graphics2D.Dispose();
             DrawManager.Dispose();
+            SkyResources.Dispose();
             InventoryItemRenderer.Dispose();
         }
 

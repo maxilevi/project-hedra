@@ -134,6 +134,14 @@ namespace Hedra.Engine.Windowing
         MaxGeometryOutputComponents = GLEnum.MaxGeometryOutputComponents,
         MaxGeometryTotalOutputComponents = GLEnum.MaxGeometryTotalOutputComponents,
         CurrentProgram = GLEnum.CurrentProgram,
+        TextureBinding2D = GLEnum.TextureBinding2D,
+        TextureBindingCubeMap = GLEnum.TextureBindingCubeMap,
+        BlendSrcRgb = GLEnum.BlendSrcRgb,
+        BlendDstRgb = GLEnum.BlendDstRgb,
+        BlendSrcAlpha = GLEnum.BlendSrcAlpha,
+        BlendDstAlpha = GLEnum.BlendDstAlpha,
+        BlendEquationRgb = GLEnum.BlendEquationRgb,
+        BlendEquationAlpha = GLEnum.BlendEquationAlpha,
         MaxVertexUniformVectors = GLEnum.MaxVertexUniformVectors
     }
 
@@ -161,6 +169,8 @@ namespace Hedra.Engine.Windowing
         DepthStencil = GLEnum.DepthStencil,
         Depth24Stencil8 = GLEnum.Depth24Stencil8,
         Rgb32f = GLEnum.Rgb32f,
+        R32f = GLEnum.R32f,
+        Rg32f = GLEnum.RG32f,
         DepthComponent16 = GLEnum.DepthComponent16
     }
 

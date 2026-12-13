@@ -790,3 +790,7 @@ female = Female
 first_hair_picker = First Hair Color
 second_hair_picker = Second Hair Color
 skin_picker = Skin Color
+
+trackpad_mode = Trackpad Mode (hold camera look key)
+camera_look_key = Camera Look (hold)
+roll_key = Dodge

@@ -49,6 +49,22 @@ namespace HedraTests.Rendering
                 CollectionAssert.AreEqual(expected.Indices, native.Indices);
                 native.Dispose();
             }
+            var deduplicated = mesh.Clone();
+            var seen = new HashSet<(uint, uint, uint)>();
+            deduplicated.Indices.Clear();
+            for (var i = 0; i < mesh.Indices.Count; i += 3)
+            {
+                var triangle = (mesh.Indices[i], mesh.Indices[i + 1], mesh.Indices[i + 2]);
+                if (seen.Add(triangle)) deduplicated.Indices.AddRange(new[] { triangle.Item1, triangle.Item2, triangle.Item3 });
+            }
+            foreach (var smoothNormals in new[] { false, true })
+            {
+                var native = deduplicated.NativeClone(allocator);
+                MeshAnalyzer.ApplySmoothing(native, ignore, Steps, smoothNormals, UniqueTriangles: true);
+                CollectionAssert.AreEqual(expected.Vertices, native.Vertices);
+                CollectionAssert.AreEqual(smoothNormals ? expected.Normals : mesh.Normals, native.Normals);
+                native.Dispose();
+            }
             var positionsOnly = mesh.Clone();
             MeshAnalyzer.ApplySmoothing(positionsOnly.Indices, positionsOnly.Vertices, positionsOnly.Colors,
                 positionsOnly.Normals, ignore, Steps, false);

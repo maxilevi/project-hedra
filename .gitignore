@@ -16,3 +16,7 @@ nsight*
 
 /Hedra/native/
 /.macos-build/
+
+.DS_Store
+HedraTests/TestResults/
+*.trx

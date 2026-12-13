@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Hedra.Engine.Windowing;
 
@@ -45,7 +46,7 @@ namespace Hedra.Engine.Rendering.Core
 
         public void Update(T Data)
         {
-            if (Data.Equals(_lastValue)) return;
+            if (EqualityComparer<T>.Default.Equals(Data, _lastValue)) return;
             Renderer.BindBuffer(BufferTarget.UniformBuffer, Id);
             Renderer.BufferSubData(BufferTarget.UniformBuffer, IntPtr.Zero, (IntPtr)_size, ref Data);
             Renderer.BindBuffer(BufferTarget.UniformBuffer, 0);

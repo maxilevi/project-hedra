@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace Hedra.Numerics
 {
@@ -30,6 +31,30 @@ namespace Hedra.Numerics
         {
             _seedArray = new int[56];
             this.Seed = Seed;
+        }
+
+        /// <summary>First float from a freshly seeded base generator, without constructing or advancing a stream.</summary>
+        public static float FirstFloatForSeed(int Seed)
+        {
+            // Keep the original double multiplication followed by float conversion.
+            return (float)(FirstSampleForSeed(Seed) * 4.6566128752458E-10);
+        }
+
+        /// <summary>First Next(0, MaxValue) from a freshly seeded base generator.</summary>
+        public static int FirstIntForSeed(int Seed, int MaxValue)
+        {
+            if (MaxValue < 0) throw new ArgumentOutOfRangeException(nameof(MaxValue));
+            // Do not round through FirstFloatForSeed: that can change the index.
+            return (int)(FirstSampleForSeed(Seed) * 4.6566128752458E-10 * MaxValue);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int FirstSampleForSeed(int Seed)
+        {
+            var normalized = Seed == int.MinValue ? int.MaxValue : Math.Abs(Seed);
+            // Reduce the initialization recurrence modulo 2^31-1. The derivation
+            // and the signed-overflow boundary cases are checked in FirstRandomSampleTest.
+            return (int)((1121899819L * normalized + 1559595546L) % int.MaxValue);
         }
 
         public int Seed

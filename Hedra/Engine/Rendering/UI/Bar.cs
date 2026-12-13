@@ -121,19 +121,19 @@ namespace Hedra.Engine.Rendering.UI
             Renderer.BindTexture(TextureTarget.Texture2D, CurvedBorders ? _barBlueprint : _rectangleBlueprint);
 
             Shader["Scale"] =
-                Mathf.DivideVector(_targetResolution * Scale, new Vector2(GameSettings.Width, GameSettings.Height)) +
+                (Mathf.DivideVector(_targetResolution * Scale, new Vector2(GameSettings.Width, GameSettings.Height)) +
                 Mathf.DivideVector(_targetResolution * new Vector2(0.015f, 0.015f),
-                    new Vector2(GameSettings.Width, GameSettings.Height));
-            Shader["Position"] = AdjustedPosition;
+                    new Vector2(GameSettings.Width, GameSettings.Height))) * InterfaceViewport.Scale;
+            Shader["Position"] = GUITexture.Adjust(Position);
             Shader["Color"] = BackgroundColor;
 
             DrawManager.UIRenderer.DrawQuad();
 
             Shader["Scale"] = ShowBar
                 ? Mathf.DivideVector(_targetResolution * Scale, new Vector2(GameSettings.Width, GameSettings.Height)) *
-                  new Vector2(_barSize, 1)
+                  new Vector2(_barSize, 1) * InterfaceViewport.Scale
                 : new Vector2(0, 0);
-            Shader["Position"] = AdjustedPosition;
+            Shader["Position"] = GUITexture.Adjust(Position);
             Shader["Color"] = _uniformColor != Vector4.Zero
                 ? _uniformColor
                 : _barSize > 0.6f

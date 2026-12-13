@@ -49,6 +49,8 @@ void main()
     vec3 viewPos = positionSample.xyz;
     vec3 albedo = texture(gFinalImage, vec2(TexCoords.x, 1.0 - TexCoords.y)).rgb;
 
+    float realFresnel = clamp(dot(normalize(viewNormal), normalize(viewPos)) + 0.5, 0.0, 1.0);
+
     float spec = 0.5;//texture(ColorBuffer, TexCoords).w;
 
     vec3 F0 = mix(vec3(0.04), albedo, Metallic);
@@ -62,7 +64,11 @@ void main()
 
     vec3 wp = vec3(vec4(viewPos, 1.0) * inverse(view));
     vec3 jitt = mix(vec3(0.0), vec3(hash(wp)), spec);
-    vec4 coords = RayMarch((vec3(jitt) + reflected * max(minRayStep, -viewPos.z)), hitPos, dDepth);
+    // A zero Fresnel weight selects only waterColor below. Keep the full ray
+    // search for contributing reflections and skip its texture reads otherwise.
+    vec4 coords = vec4(0.0);
+    if (realFresnel > 0.0)
+        coords = RayMarch((vec3(jitt) + reflected * max(minRayStep, -viewPos.z)), hitPos, dDepth);
 
 
     vec2 dCoords = smoothstep(0.2, 0.6, abs(vec2(0.5, 0.5) - coords.xy));
@@ -78,7 +84,6 @@ void main()
     vec2 invCoords = vec2(coords.x, 1.0 - coords.y);
     vec3 SSR = textureLod(gFinalImage, invCoords, int(0.0)).rgb * clamp(ReflectionMultiplier, 0.0, 0.9);
 
-    float realFresnel = clamp(dot(normalize(viewNormal), normalize(viewPos)) + 0.5, 0.0, 1.0);
     vec4 waterColor = textureLod(gColor, TexCoords, int(0.0));
     outColor = mix(vec4(SSR, 1.0) * 1.0, vec4(waterColor.xyz * waterColor.a, 1.0), 1.0 - realFresnel);
 }

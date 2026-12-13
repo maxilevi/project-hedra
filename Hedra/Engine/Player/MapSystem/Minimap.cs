@@ -265,7 +265,7 @@ namespace Hedra.Engine.Player.MapSystem
                 Renderer.Enable(EnableCap.Blend);
                 Renderer.ClearColor(Vector4.Zero);
                 Renderer.BindFramebuffer(FramebufferTarget.Framebuffer, previousFBO);
-                Renderer.Viewport(0, 0, GameSettings.Width, GameSettings.Height);
+                Renderer.Viewport(0, 0, GameSettings.RenderWidth, GameSettings.RenderHeight);
                 Renderer.BindShader(previousBound);
                 _lastPosition = _player.Position.Xz().ToVector3();
                 _previousActiveChunks = _player.Loader.ActiveChunks;

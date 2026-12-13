@@ -68,9 +68,9 @@ namespace Hedra.Engine.Rendering.UI
             Renderer.ActiveTexture(TextureUnit.Texture0);
             Renderer.BindTexture(TextureTarget.Texture2D, TextureId);
 
-            Shader["Scale"] = new Vector2(Scale.X * _barSize, Scale.Y);
+            Shader["Scale"] = new Vector2(Scale.X * _barSize, Scale.Y) * InterfaceViewport.Scale;
             Shader["Position"] =
-                AdjustedPosition - (!Centered ? new Vector2(Scale.X * (1f - _barSize), 0f) : Vector2.Zero);
+                GUITexture.Adjust(Position - (!Centered ? new Vector2(Scale.X * (1f - _barSize), 0f) : Vector2.Zero));
             Shader["Color"] = -Vector4.One;
 
             DrawManager.UIRenderer.DrawQuad();

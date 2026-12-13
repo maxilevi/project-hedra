@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using Hedra.Engine.Events;
@@ -11,22 +11,24 @@ using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using HedraCursor = Hedra.Input.Cursor;
+using MouseButton = Silk.NET.Input.MouseButton;
 
 namespace Hedra.Engine.Loader
 {
     public abstract class HedraWindow : IEventProvider, IHedraWindow
     {
-        private readonly Stopwatch _watch;
 
-        private bool _cursorVisible;
-        private bool _fullscreen;
+        private Vector2D<int> _windowedSize;
+        private Vector2D<int> _windowedPosition;
+        private readonly HashSet<Key> _pressedKeys = new HashSet<Key>();
+        private readonly HashSet<MouseButton> _pressedButtons = new HashSet<MouseButton>();
+        private readonly HashSet<MouseButton> _resumeButtons = new HashSet<MouseButton>();
         private Vector2 _mousePosition;
         private IMouse _mouse;
 
         protected HedraWindow(int Width, int Height, IMonitor Monitor, ContextProfile Profile, ContextFlags Flags,
             APIVersion Version)
         {
-            _watch = new Stopwatch();
             var options = new WindowOptions
             {
                 API = new GraphicsAPI(ContextAPI.OpenGL, Profile, Flags, Version),
@@ -35,20 +37,51 @@ namespace Hedra.Engine.Loader
                 IsVisible = true,
                 Title = "Project Hedra",
                 VSync = false,
+                WindowBorder = WindowBorder.Resizable,
+                WindowState = WindowState.Normal,
             };
             Window = Monitor.CreateWindow(options);
             Window.Load += Load;
             Window.Render += RenderFrame;
             Window.Update += UpdateFrame;
-            Window.Resize += Resize;
-            Window.FramebufferResize += size =>
+            Window.Resize += size =>
             {
-                GameSettings.DeviceWidth = size.X;
-                GameSettings.DeviceHeight = size.Y;
+                if (Window.WindowState == WindowState.Normal && size.X > 0 && size.Y > 0)
+                {
+                    _windowedSize = size;
+                    GameSettings.WindowWidth = size.X;
+                    GameSettings.WindowHeight = size.Y;
+                }
+                Resize(size);
             };
-            Window.FocusChanged += FocusChanged;
-            Window.Closing += Unload;
+            Window.Move += position =>
+            {
+                if (Window.WindowState == WindowState.Normal) _windowedPosition = position;
+            };
+            Window.FocusChanged += focused =>
+            {
+                HedraCursor.SetFocus(focused);
+                if (!focused)
+                {
+                    var keys = new List<Key>(_pressedKeys);
+                    var buttons = new List<MouseButton>(_pressedButtons);
+                    _pressedKeys.Clear();
+                    _pressedButtons.Clear();
+                    _resumeButtons.Clear();
+                    foreach (var key in keys) KeyUp?.Invoke(new KeyboardKeyEventArgs(key, 0));
+                    foreach (var button in buttons)
+                        MouseUp?.Invoke(new MouseButtonEventArgs(button, InputAction.Release, _mousePosition));
+                }
+                FocusChanged(focused);
+            };
+            Window.Closing += () =>
+            {
+                HedraCursor.Release();
+                Unload();
+            };
             Window.Initialize();
+            _windowedSize = Window.Size;
+            _windowedPosition = Window.Position;
 
             var input = Window.CreateInput();
             var keyboard = input.Keyboards[0];
@@ -56,17 +89,35 @@ namespace Hedra.Engine.Loader
             input.Keyboards[0].KeyUp += ProcessKeyUp;
 
             _mouse = input.Mice[0];
-            _mouse.MouseMove += (_, Point) =>
-                MouseMove?.Invoke(new MouseMoveEventArgs(_mousePosition = new Vector2(Point.X, Point.Y)));
-            _mouse.MouseDown += (_, Button) =>
-                MouseDown?.Invoke(new MouseButtonEventArgs(Button, InputAction.Press, _mousePosition));
-            _mouse.MouseUp += (_, Button) =>
-                MouseUp?.Invoke(new MouseButtonEventArgs(Button, InputAction.Release, _mousePosition));
+            _mouse.MouseMove += (_, point) =>
+            {
+                _mousePosition = point;
+                HedraCursor.Move(point);
+                MouseMove?.Invoke(new MouseMoveEventArgs(point));
+            };
+            _mouse.MouseDown += (_, button) =>
+            {
+                if (HedraCursor.TryResume())
+                {
+                    _resumeButtons.Add(button);
+                    return;
+                }
+                _pressedButtons.Add(button);
+                MouseDown?.Invoke(new MouseButtonEventArgs(button, InputAction.Press, _mouse.Position));
+            };
+            _mouse.MouseUp += (_, button) =>
+            {
+                _pressedButtons.Remove(button);
+                if (_resumeButtons.Remove(button)) return;
+                MouseUp?.Invoke(new MouseButtonEventArgs(button, InputAction.Release, _mouse.Position));
+            };
             _mouse.Scroll += (_, Wheel) => MouseWheel?.Invoke(new MouseWheelEventArgs(Wheel.X, Wheel.Y));
             HedraCursor.Mouse = _mouse;
 
             unsafe
             {
+                HedraCursor.SetFocus(GlfwProvider.GLFW.Value.GetWindowAttrib(
+                    (WindowHandle*)Window.Handle, WindowAttributeGetter.Focused));
                 GlfwProvider.GLFW.Value.SetCharCallback(
                     (WindowHandle*)Window.Handle,
                     (_, Codepoint) => CharWritten?.Invoke(char.ConvertFromUtf32((int)Codepoint))
@@ -142,21 +193,38 @@ namespace Hedra.Engine.Loader
 
         public bool Fullscreen
         {
-            get => _fullscreen;
+            get => Window.WindowState == WindowState.Fullscreen;
             set
             {
-                _fullscreen = value;
-                Window.WindowState =  _fullscreen ? WindowState.Fullscreen : WindowState.Maximized;
+                if (value == Fullscreen) return;
+                HedraCursor.Release();
+                if (value)
+                {
+                    if (Window.WindowState == WindowState.Normal)
+                    {
+                        _windowedSize = Window.Size;
+                        _windowedPosition = Window.Position;
+                    }
+                    Window.WindowState = WindowState.Fullscreen;
+                }
+                else
+                {
+                    var size = _windowedSize;
+                    var position = _windowedPosition;
+                    Window.WindowState = WindowState.Normal;
+                    Window.Size = size;
+                    Window.Position = position;
+                }
             }
         }
 
         public bool CursorVisible
         {
-            get => _cursorVisible;
+            get => _mouse == null || _mouse.Cursor.CursorMode == CursorMode.Normal;
             set
             {
-                _cursorVisible = value;
-                _mouse.Cursor.CursorMode = _cursorVisible ? CursorMode.Normal : CursorMode.Hidden;
+                HedraCursor.Show = value;
+                if (value) HedraCursor.Release();
             }
         }
 
@@ -169,11 +237,14 @@ namespace Hedra.Engine.Loader
 
         private void ProcessKeyDown(IKeyboard Keyboard, Key Key, int Mods)
         {
+            _pressedKeys.Add(Key);
+            if (Key == Key.Escape) HedraCursor.Release();
             KeyDown?.Invoke(new KeyboardKeyEventArgs(Key, (KeyModifiers)Mods));
         }
 
         private void ProcessKeyUp(IKeyboard Keyboard, Key Key, int Mods)
         {
+            _pressedKeys.Remove(Key);
             KeyUp?.Invoke(new KeyboardKeyEventArgs(Key, (KeyModifiers)Mods));
         }
 

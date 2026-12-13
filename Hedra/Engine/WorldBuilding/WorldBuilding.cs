@@ -21,6 +21,7 @@ namespace Hedra.Engine.WorldBuilding
     public class WorldBuilding : IWorldBuilding
     {
         private readonly List<IGroundwork> _groundwork;
+        private readonly GroundworkIndex _groundworkIndex = new();
         private readonly object _groundworkLock = new ();
         private readonly object _plateauLock = new ();
         private readonly object _landformsLock = new ();
@@ -119,24 +120,7 @@ namespace Hedra.Engine.WorldBuilding
             lock (_groundworkLock)
             {
                 var chunkSpace = World.ToChunkSpace(Position);
-                var list = new List<IGroundwork>();
-                for (var i = 0; i < _groundwork.Count; ++i)
-                {
-                    var squared = _groundwork[i].ToBoundingBox();
-                    if (
-                        squared.Collides(chunkSpace)
-                        || squared.Collides(chunkSpace + new Vector2(Chunk.Width, 0))
-                        || squared.Collides(chunkSpace + new Vector2(0, Chunk.Width))
-                        || squared.Collides(chunkSpace + new Vector2(Chunk.Width, Chunk.Width))
-                        || World.ToChunkSpace(squared.BackCorner) == chunkSpace
-                        || World.ToChunkSpace(squared.FrontCorner) == chunkSpace
-                        || World.ToChunkSpace(squared.RightCorner) == chunkSpace
-                        || World.ToChunkSpace(squared.LeftCorner) == chunkSpace
-                    )
-                        list.Add(_groundwork[i]);
-                }
-
-                return list.ToArray();
+                return _groundworkIndex.GetFor(chunkSpace);
             }
         }
 
@@ -203,7 +187,10 @@ namespace Hedra.Engine.WorldBuilding
         {
             lock (_groundworkLock)
             {
-                _groundwork.Remove(Work);
+                var index = _groundwork.IndexOf(Work);
+                if (index < 0) return;
+                _groundwork.RemoveAt(index);
+                _groundworkIndex.RemoveAt(index);
             }
         }
 
@@ -223,6 +210,7 @@ namespace Hedra.Engine.WorldBuilding
             lock (_groundworkLock)
             {
                 _groundwork.Add(Work);
+                _groundworkIndex.Add(Work);
             }
         }
 

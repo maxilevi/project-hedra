@@ -346,9 +346,10 @@ namespace Hedra.Engine.Rendering.UI
         private void HandleHovering()
         {
             var coords =
-                (Mathf.ToNormalizedDeviceCoordinates(EventDispatcher.Mouse.X, EventDispatcher.Mouse.Y) +
+                (Mathf.ToNormalizedDeviceCoordinates(EventDispatcher.Mouse,
+                    new Vector2(GameSettings.SurfaceWidth, GameSettings.SurfaceHeight)) +
                  new Vector2(1, 1)) * .5f;
-            var size = GUITexture.Adjust(new Vector2(0.05f, 0.25f));
+            var size = new Vector2(0.05f, 0.25f);
             for (var i = 0; i < _humans.Count; i++)
             {
                 var space = Vector4.Transform(new Vector4(_humans[i].Position + Vector3.UnitY * 6f, 1),

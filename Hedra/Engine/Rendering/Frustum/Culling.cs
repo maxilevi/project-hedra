@@ -48,7 +48,7 @@ namespace Hedra.Engine.Rendering.Frustum
 
         public static void SetViewport()
         {
-            SetViewport(GameSettings.Width, GameSettings.Height);
+            SetViewport(GameSettings.RenderWidth, GameSettings.RenderHeight);
         }
 
         public static void SetViewport(int Width, int Height)
@@ -65,7 +65,7 @@ namespace Hedra.Engine.Rendering.Frustum
 
         public static void BuildFrustum(Matrix4x4 View)
         {
-            var aspect = GameSettings.Width / (float)GameSettings.Height;
+            var aspect = GameSettings.RenderWidth / (float)GameSettings.RenderHeight;
             ModelViewMatrix = View;
             ProjectionMatrix =
                 Matrix4x4.CreatePerspectiveFieldOfView(GameSettings.FieldOfView * Mathf.Radian, aspect, ZNear, ZFar);

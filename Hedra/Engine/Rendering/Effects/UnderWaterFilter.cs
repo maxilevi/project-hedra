@@ -32,6 +32,9 @@ namespace Hedra.Engine.Rendering.Effects
         }
 
         public Vector4 Multiplier { get; set; }
+        public bool FlipVertically { get; set; } = true;
+        public bool ClearAlpha { get; set; }
+        public int CopyClampPasses { get; set; }
 
         public override void Pass(FBO Src, FBO Dst)
         {
@@ -40,6 +43,10 @@ namespace Hedra.Engine.Rendering.Effects
             WaterEffect.Bind();
             //WaterEffect["Time"] = WaterMeshBuffer.WaveMovement;
             WaterEffect["Multiplier"] = Multiplier;
+            WaterEffect["FlipVertically"] = FlipVertically ? 1 : 0;
+            WaterEffect["ClearAlpha"] = ClearAlpha ? 1 : 0;
+            WaterEffect["CopyClampPasses"] = CopyClampPasses;
+            WaterEffect["CopyOutputUnorm8"] = Dst.Formats[0] == PixelInternalFormat.Rgba8 ? 1 : 0;
             DrawQuad(WaterEffect, Src.TextureId[0]);
             WaterEffect.Unbind();
 

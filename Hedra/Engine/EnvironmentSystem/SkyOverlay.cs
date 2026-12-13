@@ -40,6 +40,14 @@ namespace Hedra.Engine.EnvironmentSystem
 
         public Matrix4x4 TransformationMatrix { get; set; } = Matrix4x4.Identity;
         public Vector4 ColorMultiplier { get; set; } = Vector4.One;
+        internal uint TextureId => _map.TextureId;
+
+        internal void DrawGeometry()
+        {
+            _buffer.Bind();
+            Renderer.DrawArrays(PrimitiveType.Triangles, 0, _vertices.Count);
+            _buffer.Unbind();
+        }
 
         public void Draw()
         {
@@ -66,6 +74,7 @@ namespace Hedra.Engine.EnvironmentSystem
 
         public void Dispose()
         {
+            _map.Dispose();
             _vertices.Dispose();
             _buffer.Dispose();
         }

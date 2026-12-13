@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Numerics;
 using Hedra.Engine.Player;
 using Hedra.EntitySystem;
@@ -35,12 +34,12 @@ namespace Hedra.AISystem.Humanoid
 
         public override IEntity FindMobTarget(float SearchRadius)
         {
-            return FindMobTarget(SearchRadius);
+            return FindMobTarget(SearchRadius, Array.Empty<IEntity>());
         }
 
         protected IEntity FindMobTarget(float SearchRadius, params IEntity[] Ignore)
         {
-            var entities = World.Entities.ToArray();
+            var entities = World.CaptureEntities();
             for (var i = entities.Length - 1; i > -1; i--)
             {
                 if (entities[i] == Parent || !((entities[i].Position.Xz() - Parent.Position.Xz()).LengthSquared() <

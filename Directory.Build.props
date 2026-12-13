@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- SDK 9 cannot read SDK 10's restore state. Keep explicit profiles separate. -->
+    <BaseIntermediateOutputPath Condition="'$(HedraTargetFramework)' != ''">obj/profiles/$(HedraTargetFramework)/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath Condition="'$(HedraTargetFramework)' != ''">$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**</DefaultItemExcludes>
+    <!-- Keep the established target unless a build explicitly selects a profile. -->
+    <HedraAssetTargetFramework Condition="'$(HedraTargetFramework)' == ''">netcoreapp6.0</HedraAssetTargetFramework>
+    <HedraAssetTargetFramework Condition="'$(HedraTargetFramework)' != ''">$(HedraTargetFramework)</HedraAssetTargetFramework>
+  </PropertyGroup>
+</Project>

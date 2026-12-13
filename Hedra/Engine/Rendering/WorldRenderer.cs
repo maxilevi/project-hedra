@@ -130,13 +130,14 @@ namespace Hedra.Engine.Rendering
 
         private static void InstanceDraw(Dictionary<Vector2, Chunk> ToDraw)
         {
-            StaticShader["Dither"] = GameSettings.SmoothLod ? 1 : 0;
-            StaticShader["MaxDitherDistance"] = GameSettings.Quality
+            FrameGpuProfiler.Mark("vegetation");
+            StaticShader.SetUniform("Dither", GameSettings.SmoothLod ? 1 : 0);
+            StaticShader.SetUniform("MaxDitherDistance", GameSettings.Quality
                 ? GeneralSettings.MaxLod2DitherDistance
-                : GeneralSettings.MaxLod1DitherDistance;
-            StaticShader["MinDitherDistance"] = GameSettings.Quality
+                : GeneralSettings.MaxLod1DitherDistance);
+            StaticShader.SetUniform("MinDitherDistance", GameSettings.Quality
                 ? GeneralSettings.MinLod2DitherDistance
-                : GeneralSettings.MinLod1DitherDistance;
+                : GeneralSettings.MinLod1DitherDistance);
 
             InstanceBuffer.Draw(ToDraw);
         }
@@ -145,11 +146,13 @@ namespace Hedra.Engine.Rendering
         {
             if (GameSettings.Shadows)
             {
+                FrameGpuProfiler.Mark("shadow-map");
                 ShadowRenderer.Bind();
                 StaticBuffer.DrawShadows(ShadowDraw, ref _shadowOffsets, ref _shadowCounts);
                 ShadowRenderer.UnBind();
             }
 
+            FrameGpuProfiler.Mark("terrain");
             StaticBind();
             StaticBuffer.Draw(ToDraw);
         }
@@ -210,34 +213,34 @@ namespace Hedra.Engine.Rendering
             Renderer.Disable(EnableCap.Blend);
             StaticShader.Bind();
 
-            StaticShader["PlayerPosition"] = GameManager.Player.Position;
-            StaticShader["Dither"] = 0;
-            StaticShader["BakedOffset"] = BakedOffset;
-            StaticShader["TimeFancyShadowDistanceUseShadows"] = new Vector4(
+            StaticShader.SetUniform("PlayerPosition", GameManager.Player.Position);
+            StaticShader.SetUniform("Dither", 0);
+            StaticShader.SetUniform("BakedOffset", BakedOffset);
+            StaticShader.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,
                 GameSettings.Quality ? 1.0f : 0.0f,
                 ShadowRenderer.ShadowDistance,
                 GameSettings.ShadowQuality * (GameSettings.Shadows ? 1f : 0f)
-            );
-            StaticShader["Scale"] = Scale;
-            StaticShader["Offset"] = Offset;
-            StaticShader["TransformationMatrix"] = TransformationMatrix;
+            ));
+            StaticShader.SetUniform("Scale", Scale);
+            StaticShader.SetUniform("Offset", Offset);
+            StaticShader.SetUniform("TransformationMatrix", TransformationMatrix);
 
             var highlights = World.Highlighter.Highlights.Where(H => !H.OnlyWater).ToArray();
-            StaticShader["AreaCount"] = highlights.Length;
+            StaticShader.SetUniform("AreaCount", highlights.Length);
             StaticShader["AreaPositions"] = highlights.Select(H => H.AreaPosition).ToArray();
             StaticShader["AreaColors"] = highlights.Select(H => H.AreaColor).ToArray();
 
             Renderer.ActiveTexture(TextureUnit.Texture1);
             Renderer.BindTexture(TextureTarget.Texture3D, NoiseTexture.Id);
-            StaticShader["noiseTexture"] = 1;
+            StaticShader.SetUniform("noiseTexture", 1);
 
             if (GameSettings.Shadows)
             {
-                StaticShader["ShadowMVP"] = ShadowRenderer.ShadowMvp;
+                StaticShader.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, ShadowRenderer.ShadowFbo.TextureId[0]);
-                StaticShader["ShadowTex"] = 0;
+                StaticShader.SetUniform("ShadowTex", 0);
             }
         }
 
@@ -259,31 +262,31 @@ namespace Hedra.Engine.Rendering
                 Renderer.Enable(EnableCap.Blend);
 
             WaterShader.Bind();
-            WaterShader["PlayerPosition"] = GameManager.Player.Position;
+            WaterShader.SetUniform("PlayerPosition", GameManager.Player.Position);
 
-            WaterShader["depthMap"] = 0;
+            WaterShader.SetUniform("depthMap", 0);
             Renderer.ActiveTexture(TextureUnit.Texture0);
             Renderer.BindTexture(TextureTarget.Texture2D,
                 GameSettings.SSAO && GameSettings.Quality ? DrawManager.MainBuffer.Ssao.FirstPass.TextureId[1] : 0);
 
-            WaterShader["dudvMap"] = 1;
+            WaterShader.SetUniform("dudvMap", 1);
             Renderer.ActiveTexture(TextureUnit.Texture1);
             Renderer.BindTexture(TextureTarget.Texture2D, DuDvMap.Id);
 
-            WaterShader["normalMap"] = 2;
+            WaterShader.SetUniform("normalMap", 2);
             Renderer.ActiveTexture(TextureUnit.Texture2);
             Renderer.BindTexture(TextureTarget.Texture2D, NormalMap.Id);
 
-            WaterShader["TransformationMatrix"] = TransformationMatrix;
-            WaterShader["BakedOffset"] = BakedOffset;
-            WaterShader["Scale"] = Scale;
-            WaterShader["Offset"] = Offset;
-            WaterShader["AreaCount"] = World.Highlighter.AreaCount;
+            WaterShader.SetUniform("TransformationMatrix", TransformationMatrix);
+            WaterShader.SetUniform("BakedOffset", BakedOffset);
+            WaterShader.SetUniform("Scale", Scale);
+            WaterShader.SetUniform("Offset", Offset);
+            WaterShader.SetUniform("AreaCount", World.Highlighter.AreaCount);
             WaterShader["AreaPositions"] = World.Highlighter.AreaPositions;
             WaterShader["AreaColors"] = World.Highlighter.AreaColors;
-            WaterShader["WaveMovement"] = WaveMovement;
-            WaterShader["Smoothness"] = WaterSmoothness;
-            WaterShader["useSSR"] = GameSettings.UseSSR ? 1f : 0f;
+            WaterShader.SetUniform("WaveMovement", WaveMovement);
+            WaterShader.SetUniform("Smoothness", WaterSmoothness);
+            WaterShader.SetUniform("useSSR", GameSettings.UseSSR ? 1f : 0f);
 
             //if (ShowWaterBackfaces) Renderer.Disable(EnableCap.CullFace);
         }

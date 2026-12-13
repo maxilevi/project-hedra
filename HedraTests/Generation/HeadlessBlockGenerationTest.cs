@@ -40,7 +40,8 @@ namespace HedraTests.Generation
                 {
                     Environment.SetEnvironmentVariable("HEDRA_VERIFY_TERRAIN", "1");
                     using var fixture = new HeadlessGenerationFixture(Seed, X, Z, Features,
-                        Biome == "shroom" ? (BiomeGenerationDesign)new ShroomDimensionGenerationDesign() : new NormalBiomeGenerationDesign());
+                        Biome == "shroom" ? (BiomeGenerationDesign)new ShroomDimensionGenerationDesign() : new NormalBiomeGenerationDesign(),
+                        RealWorldNoise: Environment.GetEnvironmentVariable("HEDRA_HEADLESS_WORLD_NOISE") == "1");
                     var details = fixture.Generate();
                     var expected = fixture.Blocks.Select(b => b._bits).ToArray();
                     var water = fixture.Blocks.Select((b, i) => (b, i)).Where(v => v.b.Type == BlockType.Water)
@@ -68,7 +69,8 @@ namespace HedraTests.Generation
             RunOnGenerationThread(() =>
             {
                 GameLoader.LoadArchitectureSpecificFilesIfNecessary(GameLoader.AppPath);
-                using var fixture = new HeadlessGenerationFixture(Seed, X, Z);
+                var realWorldNoise = Environment.GetEnvironmentVariable("HEDRA_HEADLESS_WORLD_NOISE") == "1";
+                using var fixture = new HeadlessGenerationFixture(Seed, X, Z, RealWorldNoise: realWorldNoise);
                 var samples = new double[15];
                 var allocations = new long[samples.Length];
                 for (var i = -4; i < samples.Length; i++)
@@ -84,7 +86,7 @@ namespace HedraTests.Generation
                     }
                 }
                 Array.Sort(samples);
-                report = $"BLOCK_BENCH seed={Seed} x={X} z={Z} median_ms={samples[samples.Length / 2]:F4} allocated_bytes={allocations.Average():F0} blocks={fixture.Blocks.Length} runtime={RuntimeInformation.FrameworkDescription}";
+                report = $"BLOCK_BENCH seed={Seed} x={X} z={Z} median_ms={samples[samples.Length / 2]:F4} allocated_bytes={allocations.Average():F0} blocks={fixture.Blocks.Length} runtime={RuntimeInformation.FrameworkDescription} world_noise={(realWorldNoise ? "open_simplex" : "constant")}";
                 GenerationMetrics.Report(phases.Add);
             });
             TestContext.Progress.WriteLine(report);

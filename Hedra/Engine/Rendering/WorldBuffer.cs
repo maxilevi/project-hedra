@@ -29,6 +29,8 @@ namespace Hedra.Engine.Rendering
         private List<KeyValuePair<Vector2, ChunkRenderCommand>> _chunkPairs;
         private uint[] _counts;
         private IntPtr[] _offset;
+        private Dictionary<Vector2, OrderedCommand> _commandOrder;
+        private OrderedCommand[] _visibleCommands = Array.Empty<OrderedCommand>();
 
         public WorldBuffer(PoolSize Size)
         {
@@ -94,6 +96,8 @@ namespace Hedra.Engine.Rendering
             lock (_lock)
             {
                 _chunkDict.Clear();
+                _chunkPairs = null;
+                _commandOrder = null;
             }
         }
 
@@ -106,6 +110,8 @@ namespace Hedra.Engine.Rendering
             lock (_lock)
             {
                 _chunkDict.Clear();
+                _chunkPairs = null;
+                _commandOrder = null;
             }
         }
 
@@ -121,6 +127,14 @@ namespace Hedra.Engine.Rendering
                     Normals.ObjectMap.Remove(command.Entries[2]);
                     Colors.ObjectMap.Remove(command.Entries[3]);
                     _chunkDict.Remove(Offset);
+                    _commandOrder?.Remove(Offset);
+                    if (_chunkPairs != null)
+                        for (var i = 0; i < _chunkPairs.Count; i++)
+                            if (_chunkPairs[i].Key.Equals(Offset))
+                            {
+                                _chunkPairs.RemoveAt(i);
+                                break;
+                            }
                 }
             }
 
@@ -155,6 +169,7 @@ namespace Hedra.Engine.Rendering
                 if (Comparer == null) throw new ArgumentException("No comparer has been set.");
 
                 _chunkPairs = _chunkDict.ToList();
+                _commandOrder = null;
                 _chunkPairs.Sort(Comparer);
             }
 
@@ -261,7 +276,7 @@ namespace Hedra.Engine.Rendering
             }
 
             var newCount = (uint)(Entries[1].Offset / Vertices.TypeSizeInBytes);
-            for (var i = 0; i < Data.Length; i++) Data[i] += newCount;
+            NativeIndexOffsets.Apply(Data, newCount);
 
             Indices.UpdateBuffer(Data, Entry.Offset, SizeInBytes);
             return Entry;
@@ -274,28 +289,66 @@ namespace Hedra.Engine.Rendering
 
         public int BuildCounts(Dictionary<Vector2, Chunk> ToDraw, ref IntPtr[] OffsetsArray, ref uint[] CountsArray)
         {
-            if (_chunkPairs == null) return 0;
-            var index = 0;
             lock (_lock)
             {
+                if (_chunkPairs == null || _chunkPairs.Count == 0 || ToDraw.Count == 0) return 0;
+                // Sparse visibility can look up commands directly, then restore
+                // their sorted draw order. Different key comparers use the scan.
+                if (ToDraw.Count < _chunkPairs.Count / 8 && ReferenceEquals(ToDraw.Comparer, _chunkDict.Comparer))
+                    return BuildSparseCounts(ToDraw, OffsetsArray, CountsArray);
+                var index = 0;
                 foreach (var pair in _chunkPairs)
                 {
-                    var count = 0;
-                    var offset = 0;
-                    if (ToDraw.ContainsKey(pair.Key))
-                    {
-                        count = pair.Value.DrawCount;
-                        offset = pair.Value.Entries[0].Offset;
-                    }
-
+                    if (!ToDraw.ContainsKey(pair.Key)) continue;
+                    var command = pair.Value;
+                    var count = command.DrawCount;
+                    if (count == 0) continue;
                     CountsArray[index] = (uint)count;
-                    OffsetsArray[index] = (IntPtr)offset;
-
+                    OffsetsArray[index] = (IntPtr)command.Entries[0].Offset;
                     index++;
                 }
+                return index;
             }
+        }
 
-            return _chunkPairs.Count;
+        private int BuildSparseCounts(Dictionary<Vector2, Chunk> ToDraw, IntPtr[] Offsets, uint[] Counts)
+        {
+            if (_commandOrder == null)
+            {
+                _commandOrder = new Dictionary<Vector2, OrderedCommand>(_chunkPairs.Count, _chunkDict.Comparer);
+                for (var i = 0; i < _chunkPairs.Count; i++)
+                    _commandOrder.Add(_chunkPairs[i].Key, new OrderedCommand(i, _chunkPairs[i].Value));
+            }
+            var capacity = Math.Min(ToDraw.Count, _chunkPairs.Count);
+            if (_visibleCommands.Length < capacity)
+                Array.Resize(ref _visibleCommands, Math.Max(capacity, _visibleCommands.Length * 2));
+            var count = 0;
+            try
+            {
+                foreach (var pair in ToDraw)
+                    if (_commandOrder.TryGetValue(pair.Key, out var command) && command.Command.DrawCount != 0)
+                        _visibleCommands[count++] = command;
+                Array.Sort(_visibleCommands, 0, count);
+                for (var i = 0; i < count; i++)
+                {
+                    Counts[i] = (uint)_visibleCommands[i].Command.DrawCount;
+                    Offsets[i] = (IntPtr)_visibleCommands[i].Command.Entries[0].Offset;
+                }
+                return count;
+            }
+            finally
+            {
+                // Scratch storage must not keep removed geometry commands alive.
+                Array.Clear(_visibleCommands, 0, count);
+            }
+        }
+
+        private readonly struct OrderedCommand : IComparable<OrderedCommand>
+        {
+            private readonly int _order;
+            public readonly ChunkRenderCommand Command;
+            public OrderedCommand(int Order, ChunkRenderCommand Command) { _order = Order; this.Command = Command; }
+            public int CompareTo(OrderedCommand Other) => _order.CompareTo(Other._order);
         }
     }
 }

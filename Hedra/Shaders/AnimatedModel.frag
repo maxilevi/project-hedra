@@ -1,4 +1,7 @@
 #version 330 core
+
+// Mirror position Z and alpha so source-alpha blending remains identical.
+layout(location = 3) out vec4 OutViewDepth;
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Sky.shader">
 !include<"Includes/Shadows.shader">
@@ -67,4 +70,5 @@ void main(void)
         out_position = vec4(transformed_position, gl_FragCoord.z) * Alpha;
         out_normal = vec4(mat * pass_normal, 0.0) * Alpha;
     }
+    OutViewDepth = vec4(out_position.zzz, out_position.w);
 }

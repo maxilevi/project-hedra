@@ -33,7 +33,9 @@ namespace Hedra.Localization
             { "quest_log_key", Key.T },
             { "open_chat_key", Key.Enter },
             { "sprint_key", Key.ControlLeft },
-            { "help_key", Key.F4 }
+            { "help_key", Key.F4 },
+            { "camera_look_key", Key.V },
+            { "roll_key", Key.Z }
         };
 
         public static Key Respawn => ChangeableKeys["respawn_key"];
@@ -63,6 +65,8 @@ namespace Hedra.Localization
         public static Key QuestLog => ChangeableKeys["quest_log_key"];
         public static Key OpenChat => ChangeableKeys["open_chat_key"];
         public static Key Sprint => ChangeableKeys["sprint_key"];
+        public static Key CameraLook => ChangeableKeys["camera_look_key"];
+        public static Key Roll => ChangeableKeys["roll_key"];
         public static Key Help => ChangeableKeys["help_key"];
 
         public static Dictionary<string, Key> ChangeableKeys { get; private set; } = DefaultMappings;

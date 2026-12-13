@@ -48,7 +48,7 @@ namespace HedraTests.Rendering
         [TestCase("tall_caves")]
         [TestCase("materials")]
         [TestCase("grass_palette")]
-        public void CompleteMeshesAndCollisionMeshesMatchTheDenseTraversal(string Shape)
+        public void LegacyIndexedMeshesAndCollisionMeshesMatchTheDenseTraversal(string Shape)
         {
             GameLoader.LoadArchitectureSpecificFilesIfNecessary(GameLoader.AppPath);
             using var terrain = new HeadlessTerrainFixture(Shape);
@@ -62,7 +62,7 @@ namespace HedraTests.Rendering
                 var expectedNextRandom = Utils.Rng.Next();
                 Utils.Rng = new Random(43);
                 ChunkTerrainMeshBuilder.ClearMapping(Vector3.Zero);
-                var actual = terrain.Builder.CreateTerrainMesh(allocator, lod, terrain.Cache);
+                var actual = terrain.LegacyOptimizedBuilder().CreateTerrainMesh(allocator, lod, terrain.Cache);
                 Assert.AreEqual(expectedNextRandom, Utils.Rng.Next(), "Meshing must preserve random shading draws");
                 Assert.AreEqual(reference.Failed, actual.Failed);
                 AssertMesh(reference.StaticData, actual.StaticData);

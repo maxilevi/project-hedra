@@ -6,10 +6,12 @@
  */
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Numerics;
+using Volatile = System.Threading.Volatile;
 using Hedra.API;
 using Hedra.Core;
 using Hedra.Engine.BiomeSystem;
@@ -328,15 +330,45 @@ namespace Hedra.Engine.Generation
 
         public T[] InRadius<T>(Vector3 Position, float Radius) where T : ISearchable
         {
-            var results = new List<T>();
-            var searchOptions = new List<T>();
-            searchOptions.AddRange(Entities.OfType<T>());
-            searchOptions.AddRange(StructureHandler.Structures.OfType<T>());
+            var entities = GetEntitySnapshot().GetCandidates<T>();
+            var structures = StructureHandler.Structures;
+            T[] structureCandidates = null;
+            var structureCount = 0;
+            try
+            {
+                // Structures exposes its cached array publicly. Capture matching
+                // entries before any Position getter can mutate that array.
+                for (var i = 0; i < structures.Length; i++)
+                    if (structures[i] is T candidate)
+                    {
+                        structureCandidates ??= ArrayPool<T>.Shared.Rent(structures.Length);
+                        structureCandidates[structureCount++] = candidate;
+                    }
 
-            for (var i = 0; i < searchOptions.Count; i++)
-                if ((searchOptions[i].Position - Position).LengthSquared() < Radius * Radius)
-                    results.Add(searchOptions[i]);
-            return results.ToArray();
+                List<T> results = null;
+                var radiusSquared = Radius * Radius;
+                for (var i = 0; i < entities.Length; i++)
+                {
+                    var candidate = entities[i];
+                    if ((candidate.Position - Position).LengthSquared() < radiusSquared)
+                        (results ??= new List<T>()).Add(entities[i]);
+                }
+                for (var i = 0; i < structureCount; i++)
+                {
+                    var candidate = structureCandidates[i];
+                    if ((candidate.Position - Position).LengthSquared() < radiusSquared)
+                        (results ??= new List<T>()).Add(structureCandidates[i]);
+                }
+                return results?.ToArray() ?? Array.Empty<T>();
+            }
+            finally
+            {
+                if (structureCandidates != null)
+                {
+                    Array.Clear(structureCandidates, 0, structureCount);
+                    ArrayPool<T>.Shared.Return(structureCandidates);
+                }
+            }
         }
 
         public void AddChunkToQueue(Chunk Chunk, ChunkQueueType Type)
@@ -348,22 +380,16 @@ namespace Hedra.Engine.Generation
         {
             lock (_entities)
             {
-                if (_entities.Contains(Entity)) return;
-                _entities.Add(Entity);
+                if (_entities.Add(Entity)) Volatile.Write(ref _entitySnapshot, null);
             }
-
-            _isEntityCacheDirty = true;
         }
 
         public void RemoveEntity(IEntity Entity)
         {
             lock (_entities)
             {
-                if (!_entities.Contains(Entity)) return;
-                _entities.Remove(Entity);
+                if (_entities.Remove(Entity)) Volatile.Write(ref _entitySnapshot, null);
             }
-
-            _isEntityCacheDirty = true;
         }
 
         public void RemoveObject(IWorldObject WorldObject)
@@ -833,27 +859,70 @@ namespace Hedra.Engine.Generation
             }
         }
 
-        private bool _isEntityCacheDirty = true;
         private readonly HashSet<IEntity> _entities;
-        private ReadOnlyCollection<IEntity> _entityCache;
+        private EntitySnapshot _entitySnapshot;
 
-        public ReadOnlyCollection<IEntity> Entities
+        public ReadOnlyCollection<IEntity> Entities => GetEntitySnapshot().Entities;
+
+        internal ReadOnlySpan<IEntity> CaptureEntities() => GetEntitySnapshot().AsSpan();
+
+        private EntitySnapshot GetEntitySnapshot()
         {
-            get
+            var snapshot = Volatile.Read(ref _entitySnapshot);
+            if (snapshot != null) return snapshot;
+            lock (_entities)
             {
-                if (_isEntityCacheDirty)
-                {
-                    lock (_entities)
+                snapshot = _entitySnapshot;
+                if (snapshot == null)
+                    Volatile.Write(ref _entitySnapshot, snapshot = new EntitySnapshot(_entities.ToArray()));
+                return snapshot;
+            }
+        }
+
+        private sealed class EntitySnapshot
+        {
+            private readonly IEntity[] _entities;
+            private readonly bool _hasNull;
+            private Dictionary<Type, Array> _candidates;
+
+            public EntitySnapshot(IEntity[] Entities)
+            {
+                _entities = Entities;
+                this.Entities = Array.AsReadOnly(Entities);
+                for (var i = 0; i < Entities.Length; i++)
+                    if (Entities[i] == null)
                     {
-                        _entityCache = _entities.ToArray().ToList().AsReadOnly();
+                        _hasNull = true;
+                        break;
                     }
+            }
 
-                    _isEntityCacheDirty = false;
-                }
+            public ReadOnlyCollection<IEntity> Entities { get; }
 
-                lock (_entityCache)
+            public ReadOnlySpan<IEntity> AsSpan() => _entities;
+
+            public T[] GetCandidates<T>()
+            {
+                // A boxed value-type entity can be changed through IEntity.
+                // Unbox it again for each query rather than caching a stale copy.
+                if (typeof(T).IsValueType) return _entities.OfType<T>().ToArray();
+                // Common IEntity/ISearchable queries can read the private array
+                // directly. OfType still needs to exclude null registrations.
+                if (!_hasNull && _entities is T[] all) return all;
+                var cache = Volatile.Read(ref _candidates);
+                if (cache != null && cache.TryGetValue(typeof(T), out var cached)) return (T[])cached;
+                lock (this)
                 {
-                    return _entityCache;
+                    cache = _candidates;
+                    if (cache != null && cache.TryGetValue(typeof(T), out cached)) return (T[])cached;
+                    var matches = new List<T>();
+                    for (var i = 0; i < _entities.Length; i++)
+                        if (_entities[i] is T candidate) matches.Add(candidate);
+                    var result = matches.ToArray();
+                    var updated = cache == null ? new Dictionary<Type, Array>() : new Dictionary<Type, Array>(cache);
+                    updated.Add(typeof(T), result);
+                    Volatile.Write(ref _candidates, updated);
+                    return result;
                 }
             }
         }

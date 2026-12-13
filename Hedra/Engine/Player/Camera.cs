@@ -8,6 +8,7 @@ using Hedra.Engine.Rendering.Frustum;
 using Hedra.Engine.Windowing;
 using Hedra.Game;
 using Hedra.Input;
+using Hedra.Localization;
 using Hedra.Numerics;
 
 namespace Hedra.Engine.Player
@@ -87,15 +88,13 @@ namespace Hedra.Engine.Player
             Interpolate();
             ClampYaw();
 
-            if (!GameSettings.Paused && !GameManager.IsLoading && !_player.IsDead && !GameSettings.ContinousMove)
-            {
-                var position = Cursor.Position;
-                _xDelta = position.X - GameSettings.SurfaceWidth / 2f;
-                _yDelta = position.Y - GameSettings.SurfaceHeight / 2f;
-                if (LockMouse) Cursor.Center();
-
-                if (CaptureMovement) ManageRotations();
-            }
+            var canLook = !GameSettings.Paused && !GameManager.IsLoading && !GameManager.InStartMenu &&
+                          !_player.IsDead && !GameSettings.ContinousMove && LockMouse && CaptureMovement;
+            var delta = Cursor.ReadLookDelta(canLook, GameSettings.TrackpadMode &&
+                (GameManager.Keyboard?[Controls.CameraLook] ?? false));
+            _xDelta = delta.X;
+            _yDelta = delta.Y;
+            if (canLook) ManageRotations();
 
             bool ShouldMove(out float NewDistance)
             {
@@ -199,7 +198,8 @@ namespace Hedra.Engine.Player
 
         public override void OnMouseWheel(object Sender, MouseWheelEventArgs E)
         {
-            if (GameSettings.Paused || !CaptureMovement) return;
+            if (GameSettings.Paused || GameManager.IsLoading || GameManager.InStartMenu ||
+                !CaptureMovement || !LockMouse || !Cursor.Focused || _player.IsDead) return;
 
             var delta = E.OffsetY;
             var newDistance = TargetDistance - delta * WheelSpeed;

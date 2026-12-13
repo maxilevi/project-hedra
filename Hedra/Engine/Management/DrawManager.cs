@@ -36,6 +36,7 @@ namespace Hedra.Engine.Management
         private static readonly List<IRenderable> TransparentObjects;
         private static readonly List<ObjectMesh> ObjectMeshes;
         private static bool _initialized;
+        private static bool _refreshBuffer;
 
         static DrawManager()
         {
@@ -125,9 +126,12 @@ namespace Hedra.Engine.Management
 
         private static void BulkDraw()
         {
+            FrameGpuProfiler.Mark("sky");
             SkyManager.Draw();
             World.Draw(WorldRenderType.StaticAndInstance);
+            FrameGpuProfiler.Mark("occlusion");
             World.OccludeTest();
+            FrameGpuProfiler.Mark("entities");
 
             var drawedObjects = 0;
             var drawedCullableObjects = 0;
@@ -152,11 +156,13 @@ namespace Hedra.Engine.Management
                 }
             }
 
+            FrameGpuProfiler.Mark("object-meshes");
             lock (ObjectMeshLock)
             {
                 ObjectMeshBuffer.DrawBatched(ObjectMeshes);
             }
 
+            FrameGpuProfiler.Mark("particles-and-transparency");
             Renderer.Enable(EnableCap.DepthTest);
             if (!GameSettings.UseSSR) World.Draw(WorldRenderType.Water);
             for (var i = TrailRenderer.Count - 1; i > -1; i--) TrailRenderer[i].Draw();
@@ -189,16 +195,19 @@ namespace Hedra.Engine.Management
         public static void Draw()
         {
             VertsCount = 0;
-            if (MainBuffer.Enabled)
+            if (MainBuffer.Enabled || _refreshBuffer)
             {
+                FrameGpuProfiler.Mark("world-scene");
                 SetupDrawing();
                 MainBuffer.CaptureData();
                 BulkDraw();
                 MainBuffer.UnCaptureData();
+                _refreshBuffer = false;
             }
 
             MainBuffer.Draw();
 
+            FrameGpuProfiler.Mark("ui");
             UIRenderer.Draw();
 
             MainBuffer.Clear();
@@ -219,6 +228,23 @@ namespace Hedra.Engine.Management
                 Enabled = true
             };
             _initialized = true;
+        }
+
+        public static void Resize()
+        {
+            if (MainBuffer == null ||
+                MainBuffer.Default.Size.Width == GameSettings.RenderWidth &&
+                MainBuffer.Default.Size.Height == GameSettings.RenderHeight) return;
+            var previous = MainBuffer;
+            MainBuffer = new MainFBO
+            {
+                Enabled = previous.Enabled,
+                DirectPresentation = previous.DirectPresentation
+            };
+            MainBuffer.Ssao.UseDirectDepth = previous.Ssao.UseDirectDepth;
+            previous.Dispose();
+            // Paused menus keep a captured background. Regenerate it at the new size.
+            _refreshBuffer = true;
         }
 
         public static void Dispose()

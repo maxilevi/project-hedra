@@ -109,7 +109,7 @@ namespace Hedra.Engine.Rendering
 
         public void Optimize(IAllocator Allocator)
         {
-            MeshOperations.Optimize(Allocator, Indices, Vertices, Normals, Colors, Extradata);
+            MeshOperations.Optimize(Allocator, this);
         }
 
         public void Translate(Vector3 Position)

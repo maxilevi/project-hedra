@@ -19,6 +19,8 @@ namespace HedraTests.Rendering
         {
             public readonly Dictionary<Vector2, Chunk> Terrain = new();
             public bool MaterialNoise;
+            public int WorldSeed;
+            public override int Seed => WorldSeed;
             float IWorldProvider.GetNoise(float X, float Y) => MaterialNoise ? (float)(Math.Sin(X * 7) * Math.Cos(Y * 9)) : 0;
             public override Dictionary<Vector2, Chunk> SearcheableChunks => Terrain;
             public override Chunk GetChunkByOffset(int X, int Z) => Terrain.TryGetValue(new Vector2(X, Z), out var chunk) ? chunk : null;
@@ -42,11 +44,25 @@ namespace HedraTests.Rendering
             return builder;
         }
 
-        public HeadlessTerrainFixture(string Shape)
+        public ChunkTerrainMeshBuilder LegacyOptimizedBuilder()
+        {
+            var builder = (ChunkTerrainMeshBuilder)Activator.CreateInstance(typeof(ChunkTerrainMeshBuilder),
+                BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { Parent, true, false }, null)!;
+            builder.Sparsity = Builder.Sparsity;
+            return builder;
+        }
+
+        public ChunkTerrainMeshBuilder TopologicalBuilder() => new ChunkTerrainMeshBuilder(Parent) { Sparsity = Builder.Sparsity };
+
+        public ChunkMeshBuildOutput RawTopologicalMesh(Hedra.Framework.IAllocator Allocator, int Lod, bool Colors) =>
+            (ChunkMeshBuildOutput)typeof(ChunkTerrainMeshBuilder).GetMethod("CreateTerrain", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(Builder, new object[] { Allocator, Lod, Cache, false, Colors, 1, 1, true })!;
+
+        public HeadlessTerrainFixture(string Shape, IBiomePool Biomes = null, int Seed = 0)
         {
             _previous = World.Provider;
             _previousRandom = Utils.Rng;
-            var provider = new Provider { MaterialNoise = Shape == "materials" || Shape == "grass_palette" };
+            var provider = new Provider { MaterialNoise = Shape == "materials" || Shape == "grass_palette", WorldSeed = Seed };
             var hasWater = Shape == "water" || Shape == "water_caves" || Shape == "high_water" || Shape == "water_missing";
             var region = new Region { Colors = new RegionColor(37)
             {
@@ -60,7 +76,7 @@ namespace HedraTests.Rendering
             var biomes = new Mock<IBiomePool>();
             biomes.Setup(b => b.GetRegion(It.IsAny<Vector3>())).Returns(region);
             biomes.Setup(b => b.GetAverageRegionColor(It.IsAny<Vector3>())).Returns(region.Colors);
-            provider.BiomePool = biomes.Object;
+            provider.BiomePool = Biomes ?? biomes.Object;
             World.Provider = provider;
             for (var cx = -1; cx <= 1; cx++)
             for (var cz = -1; cz <= 1; cz++)

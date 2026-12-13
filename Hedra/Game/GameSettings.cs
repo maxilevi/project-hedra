@@ -59,6 +59,11 @@ namespace Hedra.Game
         public static int DeviceHeight { get; set; }
         public static int Width { get; set; }
         public static int Height { get; set; }
+        // Width/Height define the UI design canvas. Rendering follows the actual pixel surface.
+        private static float RenderScale => DeviceWidth > 0 && DeviceHeight > 0 && Width > 0 && Height > 0
+            ? Math.Min(1f, Math.Min(Width / (float)DeviceWidth, Height / (float)DeviceHeight)) : 1f;
+        public static int RenderWidth => DeviceWidth > 0 ? Math.Max(1, (int)(DeviceWidth * RenderScale)) : Width;
+        public static int RenderHeight => DeviceHeight > 0 ? Math.Max(1, (int)(DeviceHeight * RenderScale)) : Height;
         public static float ScreenRatio { get; set; }
         public static bool DebugPhysics { get; set; }
         public static bool WatchScriptChanges { get; set; }
@@ -93,6 +98,8 @@ namespace Hedra.Game
 
         [Setting] public static int ChunkLoaderRadius { get; set; } = 24;
 
+        [Setting] public static bool TrackpadMode { get; set; } = OperatingSystem.IsMacOS();
+
         [Setting] public static bool InvertMouse { get; set; } = false;
 
         [Setting] public static float MouseSensibility { get; set; } = 1f;
@@ -108,6 +115,9 @@ namespace Hedra.Game
         [Setting] public static bool FXAA { get; set; } = true;
 
         [Setting] public static float FieldOfView { get; set; } = 85f;
+
+        [SetupSetting] public static int WindowWidth { get; set; }
+        [SetupSetting] public static int WindowHeight { get; set; }
 
         [SetupSetting] public static int ResolutionIndex { get; set; } = -1;
         [SetupSetting] public static float UIScaling { get; set; } = 1;

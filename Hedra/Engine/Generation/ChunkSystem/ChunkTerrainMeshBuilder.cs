@@ -39,6 +39,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         private readonly Chunk _parent;
         private readonly bool _useOptimizedTraversal;
+        private readonly bool _useTopology;
+        private readonly bool _batchCollisionTriangles;
+        private readonly bool _bulkSampleRows;
 
         static ChunkTerrainMeshBuilder()
         {
@@ -47,14 +50,31 @@ namespace Hedra.Engine.Generation.ChunkSystem
             WaterMappings = new Dictionary<Vector3, Vector3>();
         }
 
-        public ChunkTerrainMeshBuilder(Chunk Parent) : this(Parent, true)
+        public ChunkTerrainMeshBuilder(Chunk Parent) : this(Parent, true, true)
         {
         }
 
-        private ChunkTerrainMeshBuilder(Chunk Parent, bool UseOptimizedTraversal)
+        private ChunkTerrainMeshBuilder(Chunk Parent, bool UseOptimizedTraversal) : this(Parent, UseOptimizedTraversal, false)
+        {
+        }
+
+        private ChunkTerrainMeshBuilder(Chunk Parent, bool UseOptimizedTraversal, bool UseTopology)
+            : this(Parent, UseOptimizedTraversal, UseTopology, true)
+        {
+        }
+
+        private ChunkTerrainMeshBuilder(Chunk Parent, bool UseOptimizedTraversal, bool UseTopology, bool BatchCollisionTriangles)
+            : this(Parent, UseOptimizedTraversal, UseTopology, BatchCollisionTriangles, true)
+        {
+        }
+
+        private ChunkTerrainMeshBuilder(Chunk Parent, bool UseOptimizedTraversal, bool UseTopology, bool BatchCollisionTriangles, bool BulkSampleRows)
         {
             _parent = Parent;
             _useOptimizedTraversal = UseOptimizedTraversal;
+            _useTopology = UseTopology;
+            _batchCollisionTriangles = BatchCollisionTriangles;
+            _bulkSampleRows = BulkSampleRows;
         }
 
         public ChunkSparsity Sparsity { get; set; }
@@ -91,7 +111,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public ChunkMeshBuildOutput CreateTerrainMesh(IAllocator Allocator, int Lod, RegionCache Cache)
         {
             var output = CreateTerrain(Allocator, Lod, Cache, true, true, BuildIndexed: _useOptimizedTraversal);
-            for (var k = 0; k < output.StaticData.Vertices.Count; k++) output.StaticData.Extradata.Add(0);
+            output.StaticData.Extradata.Set(0f, output.StaticData.Vertices.Count);
 
             Simplify(Allocator, output.StaticData, Lod, _useOptimizedTraversal);
 
@@ -130,10 +150,18 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var border =
                 detector.ProcessEntireBorder(waterData, Vector3.Zero, new Vector3(Chunk.Width, 0, Chunk.Width));
             var originalBorder = BuildOriginalBorder(Allocator, waterData, border);
-            MeshAnalyzer.ApplySmoothing(waterData, null, 6, SmoothNormals: false);
-            //MeshOptimizer.Simplify(Allocator, waterData, border, WaterLODMap[Lod]);
-            if (border.Length > 0)
-                SnapOrAddVertices(waterData, originalBorder, border, new Vector3(OffsetX, 0, OffsetZ));
+            try
+            {
+                MeshAnalyzer.ApplySmoothing(waterData, null, 6, SmoothNormals: false,
+                    UniqueTriangles: AlreadyIndexed && _useTopology);
+                //MeshOptimizer.Simplify(Allocator, waterData, border, WaterLODMap[Lod]);
+                if (border.Length > 0)
+                    SnapOrAddVertices(waterData, originalBorder, border, new Vector3(OffsetX, 0, OffsetZ));
+            }
+            finally
+            {
+                if (border.Length > 0) originalBorder.Dispose();
+            }
             waterData.Flat(Allocator);
         }
 
@@ -178,7 +206,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var blockData = new NativeVertexData(Allocator);
             var waterData = new NativeVertexData(Allocator);
             var grid = stackalloc SampledBlock[Lod == 1 ? 0 : ChunkTerrainMeshBuilderHelper.CalculateGridSize(Lod)];
-            using var helper = new ChunkTerrainMeshBuilderHelper(_parent, Lod, grid);
+            using var helper = new ChunkTerrainMeshBuilderHelper(_parent, Lod, grid, _bulkSampleRows);
             GetVerticalRange(VerticalIncrement, out var firstY, out var lastY);
             var sampleHeight = Math.Max(0, lastY - firstY + VerticalIncrement + 1);
             // Tall/cavernous chunks can need over 2 MB here, exceeding a worker's stack.
@@ -217,9 +245,11 @@ namespace Hedra.Engine.Generation.ChunkSystem
             GetVerticalRange(VerticalSkip, out var firstY, out var lastY);
             if (failed || lastY < firstY) return;
             var vertexBuffer = MarchingCubes.NewVertexBuffer();
-            var triangleBuffer = BuildIndexed ? null : MarchingCubes.NewTriangleBuffer();
-            using var indexedBuffer = BuildIndexed ? new MarchingCubes.IndexedCellBuffer(firstY, lastY) : null;
-            var vertexMap = BuildIndexed ? new Dictionary<Vector3, int>() : null;
+            using var collisionBatch = _batchCollisionTriangles && _useOptimizedTraversal && !BuildIndexed && !ProcessColors && !isWater
+                ? new CollisionTriangleBatch() : null;
+            var triangleBuffer = BuildIndexed || collisionBatch != null ? null : MarchingCubes.NewTriangleBuffer();
+            using var indexedBuffer = BuildIndexed ? new MarchingCubes.IndexedCellBuffer(firstY, lastY, _useTopology, BatchEmission: _useTopology) : null;
+            var vertexMap = BuildIndexed && !_useTopology ? new Dictionary<Vector3, int>() : null;
             var isRiverConstant = _parent.IsRiverConstant;
             var cell = new GridCell
             {
@@ -258,14 +288,21 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     }
                     else
                     {
-                        color = GetCellColor(Helper, ref cell, ref ProcessColors, ref Cache, false);
+                        color = GetCellColor(Helper, ref cell, ref ProcessColors, ref Cache, false, x, y, z);
                     }
 
                     indexedBuffer?.PrepareCell(x, y, z);
-                    PolygoniseCell(ref cell, ref blockData, ref vertexBuffer, ref triangleBuffer, color, ref isWater,
-                        ref isRiverConstant, vertexMap, indexedBuffer);
+                    if (collisionBatch != null)
+                    {
+                        MarchingCubes.PolygoniseCollision(ref cell, vertexBuffer, blockData, color, collisionBatch);
+                    }
+                    else
+                        PolygoniseCell(ref cell, ref blockData, ref vertexBuffer, ref triangleBuffer, color, ref isWater,
+                            ref isRiverConstant, vertexMap, indexedBuffer);
                 }
             }
+            indexedBuffer?.Flush(blockData);
+            collisionBatch?.Flush(blockData);
         }
 
         private void GetVerticalRange(int VerticalStep, out int First, out int Last)
@@ -278,7 +315,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             ref Vector3[] VertexBuffer, ref Triangle[] TriangleBuffer, Vector4 Color, ref bool IsWater,
             ref bool IsRiverConstant, Dictionary<Vector3, int> VertexMap, MarchingCubes.IndexedCellBuffer IndexedBuffer)
         {
-            if (VertexMap != null)
+            if (IndexedBuffer != null)
             {
                 MarchingCubes.PolygoniseIndexedForRendering(ref Cell, VertexBuffer, BlockData, Color, IsWater, IsRiverConstant, VertexMap, IndexedBuffer);
                 return;
@@ -289,7 +326,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         }
 
         private Vector4 GetCellColor(ChunkTerrainMeshBuilderHelper Helper, ref GridCell Cell, ref bool ProcessColors,
-            ref RegionCache Cache, bool isWaterCell)
+            ref RegionCache Cache, bool isWaterCell, int X, int Y, int Z)
         {
             var color = Vector4.Zero;
             if (ProcessColors)
@@ -297,7 +334,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 var regionPosition = new Vector3(Cell.P[0].X + OffsetX, 0, Cell.P[0].Z + OffsetZ);
                 var region = Cache.GetAverageRegionColor(regionPosition);
                 color = !isWaterCell
-                    ? Helper.GetColor(ref Cell, region)
+                    ? (_useOptimizedTraversal ? Helper.GetColor(ref Cell, region, X, Y, Z) : Helper.GetColor(ref Cell, region))
                     : Cache.GetAverageRegionColor(Cell.P[0]).WaterColor;
             }
 

@@ -48,16 +48,17 @@ namespace Hedra.Engine.Player
 
         private void OnMouseButtonDown(object Sender, MouseButtonEventArgs EventArgs)
         {
-            if (!CaptureMovement || GameSettings.Paused || Human.IsKnocked || Human.IsDead
-                || !Human.CanInteract || Human.IsRiding || Human.IsEating) return;
+            if (EventArgs.Button == MouseButton.Middle) Roll();
+        }
 
-            if (EventArgs.Button == MouseButton.Middle)
-            {
-                if (GameManager.Keyboard[Controls.Rightward] || GameManager.Keyboard[Controls.Leftward])
-                    _player.Roll(RollType.Sideways);
-                else
-                    _player.Roll(RollType.Normal);
-            }
+        private void Roll()
+        {
+            if (!CaptureMovement || GameSettings.Paused || GameManager.InStartMenu || Human.IsKnocked || Human.IsDead
+                || !Human.CanInteract || Human.IsRiding || Human.IsEating) return;
+            if (GameManager.Keyboard[Controls.Rightward] || GameManager.Keyboard[Controls.Leftward])
+                _player.Roll(RollType.Sideways);
+            else
+                _player.Roll(RollType.Normal);
         }
 
         protected override void DoUpdate()
@@ -271,6 +272,7 @@ namespace Hedra.Engine.Player
 
         public void OnKeyDown(object Sender, KeyEventArgs EventArgs)
         {
+            if (EventArgs.Key == Controls.Roll) Roll();
             if (_registeredKeys.ContainsKey(EventArgs.Key)) _registeredKeys[EventArgs.Key]();
 
             if (Controls.Jump == EventArgs.Key)

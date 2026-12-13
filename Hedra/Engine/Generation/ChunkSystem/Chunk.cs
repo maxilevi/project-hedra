@@ -23,6 +23,7 @@ using Hedra.Engine.Management;
 using Hedra.Engine.PhysicsSystem;
 using Hedra.Engine.Player;
 using Hedra.Engine.Rendering;
+using Hedra.Engine.Rendering.Geometry;
 using Hedra.Framework;
 using Hedra.Numerics;
 using Hedra.Rendering;
@@ -163,6 +164,24 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         private void FillHeightCache(Block[] Blocks)
         {
+            FillHeightCache(Blocks, true);
+        }
+
+        private void FillHeightCache(Block[] Blocks, bool UseRows)
+        {
+            if (UseRows && Vector.IsHardwareAccelerated && BoundsZ % Vector<ushort>.Count == 0 &&
+                Blocks?.Length == BoundsX * BoundsY * BoundsZ)
+            {
+                var minimum = MinimumHeight;
+                var maximum = MaximumHeight;
+                if (minimum >= -1 && maximum >= 0 && maximum < BoundsY)
+                {
+                    var result = ChunkColumnHeights.Build(Blocks, minimum, maximum);
+                    Volatile.Write(ref _heightCache, result);
+                    return;
+                }
+            }
+            // Retain the column scan for unsupported widths and unusual bounds/inputs.
             int GetHighestY(int X, int Z)
             {
                 for (var y = MaximumHeight; y > MinimumHeight; y--)
@@ -302,21 +321,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 return;
             }
 
-            var staticMin = new Vector3(
-                Input.StaticData.SupportPoint(-Vector3.UnitX).X - OffsetX,
-                Input.StaticData.SupportPoint(-Vector3.UnitY).Y,
-                Input.StaticData.SupportPoint(-Vector3.UnitZ).Z - OffsetZ
-            );
-
-            var staticMax = new Vector3(
-                Input.StaticData.SupportPoint(Vector3.UnitX).X - OffsetX,
-                Input.StaticData.SupportPoint(Vector3.UnitY).Y,
-                Input.StaticData.SupportPoint(Vector3.UnitZ).Z - OffsetZ
-            );
+            NativeMeshBounds.Compute(Input.StaticData, out var staticMin, out var staticMax);
+            staticMin.X -= OffsetX; staticMin.Z -= OffsetZ;
+            staticMax.X -= OffsetX; staticMax.Z -= OffsetZ;
 
             Mesh.SetBounds(
                 new Vector3(staticMin.X, staticMin.Y, staticMin.Z),
-                new Vector3(staticMax.X, Math.Max(staticMax.Y, Input.WaterData.SupportPoint(Vector3.UnitY).Y),
+                new Vector3(staticMax.X, Math.Max(staticMax.Y, NativeMeshBounds.MaximumY(Input.WaterData)),
                     staticMax.Z)
             );
             using (var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 64, Allocator.Megabyte * 8))

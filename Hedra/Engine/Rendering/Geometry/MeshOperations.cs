@@ -199,6 +199,7 @@ namespace Hedra.Engine.Rendering.Geometry
         public static void AddWindValues(IList<Vector3> Vertices, IList<Vector4> Colors, IList<float> Extradata,
             Vector4 ColorFilter, float Scalar = 1)
         {
+            if (MeshAppearanceOperations.Wind(Vertices, Colors, Extradata, ColorFilter, Scalar)) return;
             AddWindValues(
                 Vertices,
                 Colors,
@@ -213,6 +214,7 @@ namespace Hedra.Engine.Rendering.Geometry
         public static void AddWindValues(IList<Vector3> Vertices, IList<Vector4> Colors, IList<float> Extradata,
             Vector4 ColorFilter, Vector3 Lowest, Vector3 Highest, float Scalar)
         {
+            if (MeshAppearanceOperations.Wind(Vertices, Colors, Extradata, ColorFilter, Lowest, Highest, Scalar)) return;
             var values = new float[Vertices.Count];
             var all = ColorFilter == -Vector4.One;
             for (var i = 0; i < Extradata.Count; i++)
@@ -231,11 +233,13 @@ namespace Hedra.Engine.Rendering.Geometry
 
         public static void PaintMesh(IList<Vector4> Colors, Vector4 Color)
         {
+            if (MeshAppearanceOperations.Paint(Colors, Color)) return;
             for (var i = 0; i < Colors.Count; i++) Colors[i] = Color;
         }
 
         public static void ColorMesh(IList<Vector4> Colors, Vector4 OriginalColor, Vector4 ReplacementColor)
         {
+            if (MeshAppearanceOperations.ReplaceColor(Colors, OriginalColor, ReplacementColor)) return;
             for (var i = 0; i < Colors.Count; i++)
                 if ((Colors[i] - OriginalColor).Length() < .01f)
                     Colors[i] = ReplacementColor;
@@ -342,6 +346,7 @@ namespace Hedra.Engine.Rendering.Geometry
         public static void GraduateColor(IList<Vector3> Vertices, IList<Vector4> Colors, Vector3 Direction,
             float Amount)
         {
+            if (MeshAppearanceOperations.Graduate(Vertices, Colors, Direction, Amount)) return;
             var highest = SupportPoint(Vertices, Colors, Direction);
             var lowest = SupportPoint(Vertices, Colors, -Direction);
 
@@ -355,13 +360,18 @@ namespace Hedra.Engine.Rendering.Geometry
 
         public static unsafe void Transform(NativeVertexData Mesh, Matrix4x4 Matrix)
         {
+            TransformAppended(Mesh, Matrix, 0, 0);
+        }
+
+        internal static unsafe void TransformAppended(NativeVertexData Mesh, Matrix4x4 Matrix, int VertexStart, int NormalStart)
+        {
             // Transforming values cannot grow the arena. Keep stable buffer views
             // instead of resolving the allocator through IList for every access.
             var vertices = (Vector3*)Mesh.Vertices.Pointer;
             var normals = (Vector3*)Mesh.Normals.Pointer;
-            for (var i = 0; i < Mesh.Vertices.Count; i++) vertices[i] = Vector3.Transform(vertices[i], Matrix);
+            for (var i = VertexStart; i < Mesh.Vertices.Count; i++) vertices[i] = Vector3.Transform(vertices[i], Matrix);
             var normalMat = Matrix.ClearScale().ClearTranslation().Inverted().Transposed();
-            for (var i = 0; i < Mesh.Normals.Count; i++) normals[i] = Vector3.TransformNormal(normals[i], normalMat);
+            for (var i = NormalStart; i < Mesh.Normals.Count; i++) normals[i] = Vector3.TransformNormal(normals[i], normalMat);
         }
 
         public static void Transform(IList<Vector3> Vertices, IList<Vector3> Normals, Matrix4x4 Matrix)
@@ -369,6 +379,68 @@ namespace Hedra.Engine.Rendering.Geometry
             for (var i = 0; i < Vertices.Count; i++) Vertices[i] = Vector3.Transform(Vertices[i], Matrix);
             var normalMat = Matrix.ClearScale().ClearTranslation().Inverted().Transposed();
             for (var i = 0; i < Normals.Count; i++) Normals[i] = Vector3.TransformNormal(Normals[i], normalMat);
+        }
+
+        public static unsafe void Optimize(IAllocator Allocator, NativeVertexData Mesh)
+        {
+            // Custom list implementations and aliased position/normal lists keep
+            // the original interface calls and mutation order.
+            if (Mesh.Indices.GetType() != typeof(NativeList<uint>) ||
+                Mesh.Vertices.GetType() != typeof(NativeList<Vector3>) ||
+                Mesh.Normals.GetType() != typeof(NativeList<Vector3>) ||
+                Mesh.Colors.GetType() != typeof(NativeList<Vector4>) ||
+                Mesh.Extradata.GetType() != typeof(NativeList<float>) ||
+                ReferenceEquals(Mesh.Vertices, Mesh.Normals))
+            {
+                Optimize(Allocator, Mesh.Indices, Mesh.Vertices, Mesh.Normals, Mesh.Colors, Mesh.Extradata);
+                return;
+            }
+            if (Mesh.Colors.Count == 0) return;
+            var count = Mesh.Vertices.Count;
+            var hasExtra = Mesh.Extradata.Count != 0;
+            if (Mesh.Normals.Count != count || Mesh.Colors.Count != count ||
+                hasExtra && Mesh.Extradata.Count != count)
+            {
+                Optimize(Allocator, Mesh.Indices, Mesh.Vertices, Mesh.Normals, Mesh.Colors, Mesh.Extradata);
+                return;
+            }
+            var vertices = new NativeArray<MeshOptimizerVertex>(Allocator, count);
+            var indices = new NativeArray<uint>(Allocator, Mesh.Indices.Count);
+            // Allocating scratch may relocate the mesh when both share an arena.
+            var positions = (Vector3*)Mesh.Vertices.Pointer;
+            var normals = (Vector3*)Mesh.Normals.Pointer;
+            var colors = (Vector4*)Mesh.Colors.Pointer;
+            var extra = hasExtra ? (float*)Mesh.Extradata.Pointer : null;
+            var packed = (MeshOptimizerVertex*)vertices.Pointer;
+            for (var i = 0; i < count; i++)
+                packed[i] = new MeshOptimizerVertex {
+                    Position = positions[i], Normal = normals[i], Color = colors[i],
+                    Extradata = hasExtra ? extra[i] : default
+                };
+            new ReadOnlySpan<uint>((void*)Mesh.Indices.Pointer, Mesh.Indices.Count)
+                .CopyTo(new Span<uint>((void*)indices.Pointer, indices.Length));
+
+            Native.MeshOptimizer.Optimize(Allocator, vertices, indices, MeshOptimizerVertex.SizeInBytes);
+
+            // The native API mutates these fixed-length arrays by value. The
+            // original wrapper restores the same stream counts after optimizing.
+            // Reacquire every pointer after its internal remap allocation.
+            packed = (MeshOptimizerVertex*)vertices.Pointer;
+            positions = (Vector3*)Mesh.Vertices.Pointer;
+            normals = (Vector3*)Mesh.Normals.Pointer;
+            colors = (Vector4*)Mesh.Colors.Pointer;
+            extra = hasExtra ? (float*)Mesh.Extradata.Pointer : null;
+            for (var i = 0; i < count; i++)
+            {
+                var item = packed[i];
+                normals[i] = item.Normal; colors[i] = item.Color; positions[i] = item.Position;
+                if (hasExtra) extra[i] = item.Extradata;
+            }
+            new ReadOnlySpan<uint>((void*)indices.Pointer, indices.Length)
+                .CopyTo(new Span<uint>((void*)Mesh.Indices.Pointer, Mesh.Indices.Count));
+            vertices.Dispose();
+            indices.Dispose();
+            PerformanceStatistics.RegisterMeshOptimization(Mesh.Vertices.Count, count);
         }
 
         public static void Optimize(IAllocator Allocator, IList<uint> Indices, IList<Vector3> Vertices,

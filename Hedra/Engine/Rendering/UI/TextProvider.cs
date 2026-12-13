@@ -250,7 +250,8 @@ namespace Hedra.Engine.Rendering.UI
 
         private static Image<Rgba32> DoBuildTextSync(TextParams Params)
         {
-            var size = CalculateNeededSize(Params);
+            Params = ScaleFonts(Params);
+            var size = CalculateNeededSizeRaw(Params);
             var textBitmap = new Image<Rgba32>((int)Math.Ceiling(Math.Max(size.Width, 1)),
                 (int)Math.Ceiling(Math.Max(size.Height, 1)));
             
@@ -326,7 +327,20 @@ namespace Hedra.Engine.Rendering.UI
             Bmp.Mutate(X => X.DrawText(options, Text, TextFont, brush, pen, Offset));
         }
 
+        private static TextParams ScaleFonts(TextParams Params)
+        {
+            var factor = Math.Max(.01f, GameSettings.Height / 1080f * GameSettings.UIScaling);
+            return new TextParams(Params.Texts, Params.Offsets,
+                Params.TextFonts.Select(font => FontCache.Get(font, font.Size * factor)).ToArray(),
+                Params.TextColors, Params.TextOptions);
+        }
+
         public static SizeF CalculateNeededSize(TextParams Params)
+        {
+            return CalculateNeededSizeRaw(ScaleFonts(Params));
+        }
+
+        private static SizeF CalculateNeededSizeRaw(TextParams Params)
         {
             var max = SizeF.Empty;
             var sizes = new SizeF[Params.Texts.Length];
@@ -351,9 +365,7 @@ namespace Hedra.Engine.Rendering.UI
                 max = new SizeF(Math.Max(sizes[i].Width, max.Width), Math.Max(max.Height, sizes[i].Height));
             }
 
-        var factor = 1f / 1080f * GameSettings.Height;
-            return new SizeF(max.Width * factor * GameSettings.UIScaling,
-                max.Height * factor * GameSettings.UIScaling);
+            return new SizeF(max.Width + 3, max.Height + 3);
         }
     }
 

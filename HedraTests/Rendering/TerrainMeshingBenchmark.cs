@@ -35,6 +35,8 @@ namespace HedraTests.Rendering
             using var terrain = new HeadlessTerrainFixture(Shape);
             using var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 128, Allocator.Megabyte * 4);
             var dense = terrain.DenseBuilder();
+            var topology = Environment.GetEnvironmentVariable("HEDRA_MESH_TOPOLOGY") != "0";
+            var optimized = topology ? terrain.Builder : terrain.LegacyOptimizedBuilder();
             foreach (var lod in new[] { 1, 2, 4, 8 })
             {
                 foreach (var masked in new[] { false, true })
@@ -50,7 +52,7 @@ namespace HedraTests.Rendering
                         var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
                         var start = Stopwatch.GetTimestamp();
                         ChunkTerrainMeshBuilder.ClearMapping(Vector3.Zero);
-                        var output = (masked ? terrain.Builder : dense).CreateTerrainMesh(allocator, lod, terrain.Cache);
+                        var output = (masked ? optimized : dense).CreateTerrainMesh(allocator, lod, terrain.Cache);
                         var elapsed = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
                         if (iteration >= 0) { times[iteration] = elapsed; allocated[iteration] = GC.GetAllocatedBytesForCurrentThread() - beforeBytes; }
                         Assert.IsFalse(output.Failed);
@@ -59,7 +61,7 @@ namespace HedraTests.Rendering
                     }
                     Array.Sort(times);
                     TestContext.Progress.WriteLine($"MESH_BENCH shape={Shape} lod={lod} masks={masked} median_ms={times[times.Length / 2]:F4} mean_ms={times.Average():F4} allocated_bytes={allocated.Average():F0} vertices={vertices} runtime={RuntimeInformation.FrameworkDescription}");
-                    TestContext.Progress.WriteLine($"MESH_MODE fused_indexing={masked} surface_masks={masked}");
+                    TestContext.Progress.WriteLine($"MESH_MODE fused_indexing={masked} surface_masks={masked} topology={masked && topology}");
                     if (GenerationMetrics.Enabled) GenerationMetrics.Report(line => TestContext.Progress.WriteLine(line));
                 }
             }

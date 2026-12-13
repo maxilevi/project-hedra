@@ -175,13 +175,13 @@ namespace Hedra.Framework
             AddRange(Collection);
         }
         
-        public void Set(T Value, int Times)
+        public unsafe void Set(T Value, int Times)
         {
+            if (Times < 0) throw new ArgumentOutOfRangeException(nameof(Times));
             Clear();
             EnsureCapacity(Times);
             _count = Times;
-            for (var i = 0; i < _count; ++i)
-                this[i] = Value;
+            new Span<T>((void*)_array.Pointer, _count).Fill(Value);
         }
 
         public void Clear()

@@ -23,6 +23,9 @@ namespace Hedra.Engine.Rendering.Core
         private readonly bool _multisample;
         private uint _id;
         private int _samples;
+        private uint _sharedColor;
+        private bool _sharedColorEnabled;
+        private int _sharedClearComponent;
 
         public FBO(int Width, int Height, bool Multisample = false, int Samples = 2,
             FramebufferAttachment Attachment = FramebufferAttachment.ColorAttachment0,
@@ -125,7 +128,8 @@ namespace Hedra.Engine.Rendering.Core
                 for (var i = 0; i < Attachments.Length; i++)
                 {
                     var pixelType =
-                        Formats[i] == PixelInternalFormat.Rgba32f || Formats[i] == PixelInternalFormat.Rgba16f
+                        Formats[i] == PixelInternalFormat.Rgba32f || Formats[i] == PixelInternalFormat.Rgba16f ||
+                        Formats[i] == PixelInternalFormat.R32f
                             ? PixelType.Float
                             : PixelType.UnsignedByte;
 
@@ -228,6 +232,35 @@ namespace Hedra.Engine.Rendering.Core
         public Vector2 ViewportSize { get; set; }
 
 
+        // This framebuffer borrows the texture; its original owner releases it.
+        internal void AttachSharedColor(uint Texture, int ClearComponent)
+        {
+            var previous = Renderer.FBOBound;
+            Renderer.BindFramebuffer(FramebufferTarget.Framebuffer, Id);
+            Renderer.FramebufferTexture(FramebufferTarget.Framebuffer,
+                FramebufferAttachment.ColorAttachment0 + Attachments.Length, Texture, 0);
+            _sharedColor = Texture;
+            _sharedColorEnabled = true;
+            _sharedClearComponent = ClearComponent;
+            Renderer.BindFramebuffer(FramebufferTarget.Framebuffer, previous);
+        }
+
+        internal void EnableSharedColor(bool Enabled)
+        {
+            _sharedColorEnabled = Enabled;
+            if (Renderer.FBOBound == Id && Attachments.Length > 1) BindColorOutputs();
+        }
+
+        private void BindColorOutputs()
+        {
+            var count = Attachments.Length + (_sharedColor != 0 && _sharedColorEnabled ? 1 : 0);
+            var buffers = new GLDrawBuffersEnum[count];
+            for (var i = 0; i < Attachments.Length; i++) buffers[i] = (GLDrawBuffersEnum)Attachments[i];
+            if (count > Attachments.Length) buffers[Attachments.Length] = (GLDrawBuffersEnum)(FramebufferAttachment.ColorAttachment0 + Attachments.Length);
+            Renderer.DrawBuffers(count, buffers);
+        }
+
+
         /// <summary>
         ///     Check to ensure that the FBO was disposed of properly.
         /// </summary>
@@ -265,17 +298,7 @@ namespace Hedra.Engine.Rendering.Core
             }
             else
             {
-                var buffers = new GLDrawBuffersEnum[Attachments.Length];
-
-                for (var i = 0; i < Attachments.Length; i++)
-                    //Renderer.BindTexture(TextureTarget.Texture2D, TextureID[i]);
-                    //Renderer.FramebufferTexture(FramebufferTarget.Framebuffer, Attachments[i], TextureID[i], 0);
-                    buffers[i] = (GLDrawBuffersEnum)Attachments[i];
-
-                //Renderer.BindTexture(TextureTarget.Texture2D, DepthID);
-                //Renderer.FramebufferTexture(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment, DepthID, 0);
-
-                if (Attachments.Length > 1) Renderer.DrawBuffers(Attachments.Length, buffers);
+                BindColorOutputs();
             }
 
             Renderer.Viewport(0, 0, (int)ViewportSize.X, (int)ViewportSize.Y);
@@ -288,6 +311,8 @@ namespace Hedra.Engine.Rendering.Core
                 else
                     Renderer.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit |
                                    ClearBufferMask.StencilBufferBit);
+                if (_sharedColor != 0 && _sharedColorEnabled)
+                    Renderer.ClearColorBuffer(Attachments.Length, _sharedClearComponent);
             }
         }
 
@@ -299,23 +324,29 @@ namespace Hedra.Engine.Rendering.Core
         public override void Dispose()
         {
             base.Dispose();
-            if (TextureId != null)
-            {
-                for (var i = 0; i < TextureId.Length; ++i) TextureRegistry.Remove(TextureId[i]);
-                TextureId = null;
-            }
-
             if (Id != 0)
             {
+                if (Renderer.FBOBound == Id) Unbind();
                 Renderer.DeleteFramebuffers(1, _id);
                 _id = 0;
             }
 
+            // These images are created and owned here, outside the asset cache.
+            // The borrowed shared-color image belongs to its original FBO.
+            if (TextureId != null)
+            {
+                Renderer.Provider.DeleteTextures(TextureId.Length, TextureId);
+                foreach (var texture in TextureId) TextureRegistry.Unregister(texture);
+                TextureId = null;
+            }
+
             if (DepthId != 0)
             {
-                Renderer.DeleteFramebuffers(1, DepthId);
+                Renderer.Provider.DeleteTexture(DepthId);
+                TextureRegistry.Unregister(DepthId);
                 DepthId = 0;
             }
+            GC.SuppressFinalize(this);
         }
     }
 }

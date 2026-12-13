@@ -529,6 +529,10 @@ namespace Hedra.Engine.Rendering.UI
             _graphicsButtons.Add(fullscreen);
             _graphicsButtons.Add(occlusionCulling);
             _graphicsButtons.Add(ssr);
+            var trackpad = new Button(new Vector2(0, -.2f), Vector2.Zero,
+                BuildOnOff("trackpad_mode", () => GameSettings.TrackpadMode), fontColor, _normalFont);
+            trackpad.Click += delegate { GameSettings.TrackpadMode = !GameSettings.TrackpadMode; };
+            _inputButtons.Add(trackpad);
             _inputButtons.Add(invertMouse);
             _inputButtons.Add(mouseSensitivity);
             _inputButtons.Add(autosave);

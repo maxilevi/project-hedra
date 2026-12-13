@@ -8,7 +8,6 @@
  */
 
 using System.IO;
-using System.Runtime.Serialization.Formatters.Binary;
 using Hedra.Engine.IO;
 
 namespace Hedra.Engine.Generation
@@ -67,8 +66,7 @@ namespace Hedra.Engine.Generation
 
                         using (var Ms2 = new MemoryStream(arrBytes))
                         {
-                            var binForm = new BinaryFormatter();
-                            var obj = (HeightmapData)binForm.Deserialize(Ms2);
+                            var obj = LegacyHeightmapReader.Read(Ms2);
                             Heightmap = obj.Heightmap;
                             HeightmapType = obj.HeightmapType;
                             return this;

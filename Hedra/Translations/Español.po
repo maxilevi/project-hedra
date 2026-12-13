@@ -1,4 +1,4 @@
-new_world = Nuevo Mundo
+﻿new_world = Nuevo Mundo
 load_world = Cargar Mundo
 multiplayer = Multijugador
 disconnect = Desconectar
@@ -63,3 +63,7 @@ start_menu = Menu
 item_DivineDemonBlade_display_name = Cuchilla del demonio
 item_DivineDemonBlade_description = La espada exige sacrificio
 
+
+trackpad_mode = Modo Trackpad (mantén la tecla de cámara)
+camera_look_key = Mirar con cámara (mantener)
+roll_key = Esquivar

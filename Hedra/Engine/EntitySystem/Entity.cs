@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Volatile = System.Threading.Volatile;
 using Hedra.Components;
 using Hedra.Components.Effects;
 using Hedra.Core;
@@ -48,6 +49,11 @@ namespace Hedra.Engine.EntitySystem
     {
         private readonly List<IComponent<IEntity>> _components = new List<IComponent<IEntity>>();
         private readonly object _componentsLock = new object();
+        private IComponent<IEntity>[] _componentSnapshot;
+        private IComponent<IEntity> _firstComponent;
+        // Published dictionaries are immutable; searches can read them without
+        // holding the component lock or retaining an obsolete component snapshot.
+        private Dictionary<Type, IComponent<IEntity>> _componentSearchCache;
         private readonly TickSystem _tickSystem;
         private DamageComponent _damageManager;
         private int _drowningSoundTimer;
@@ -326,6 +332,16 @@ namespace Hedra.Engine.EntitySystem
             lock (_componentsLock)
             {
                 _components.Add(Component);
+                _componentSnapshot = null;
+                var cache = _componentSearchCache;
+                if (cache != null)
+                    foreach (var entry in cache)
+                        if (entry.Value == null && entry.Key.IsInstanceOfType(Component))
+                        {
+                            Volatile.Write(ref _componentSearchCache, null);
+                            break;
+                        }
+                Volatile.Write(ref _firstComponent, _components[0]);
             }
 
             if (Component is ITickable tickable) _tickSystem.Add(tickable);
@@ -336,7 +352,24 @@ namespace Hedra.Engine.EntitySystem
             if (Component == null) throw new ArgumentNullException($"{GetType()} component cannot be null");
             lock (_componentsLock)
             {
-                _components.Remove(Component);
+                var index = _components.IndexOf(Component);
+                if (index >= 0)
+                {
+                    // IndexOf preserves List.Remove's equality semantics, which
+                    // can select a different instance from the supplied argument.
+                    var removed = _components[index];
+                    _components.RemoveAt(index);
+                    _componentSnapshot = null;
+                    var cache = _componentSearchCache;
+                    if (cache != null)
+                        foreach (var entry in cache)
+                            if (ReferenceEquals(entry.Value, removed))
+                            {
+                                Volatile.Write(ref _componentSearchCache, null);
+                                break;
+                            }
+                    Volatile.Write(ref _firstComponent, _components.Count > 0 ? _components[0] : null);
+                }
             }
 
             if (Component is ITickable tickable) _tickSystem.Remove(tickable);
@@ -351,11 +384,34 @@ namespace Hedra.Engine.EntitySystem
 
         public T SearchComponent<T>()
         {
-            for (var i = 0; i < _components.Count; i++)
-                if (_components[i] is T variable)
-                    return variable;
+            if (Volatile.Read(ref _firstComponent) is T first) return first;
+            var cache = Volatile.Read(ref _componentSearchCache);
+            if (cache != null && cache.TryGetValue(typeof(T), out var cached))
+                return cached == null ? default : (T)cached;
+            return SearchComponentUncached<T>();
+        }
 
-            return default;
+        private T SearchComponentUncached<T>()
+        {
+            lock (_componentsLock)
+            {
+                var cache = _componentSearchCache;
+                if (cache != null && cache.TryGetValue(typeof(T), out var cached))
+                    return cached == null ? default : (T)cached;
+                IComponent<IEntity> match = null;
+                for (var i = 0; i < _components.Count; i++)
+                    if (_components[i] is T)
+                    {
+                        match = _components[i];
+                        break;
+                    }
+                var updated = cache == null
+                    ? new Dictionary<Type, IComponent<IEntity>>()
+                    : new Dictionary<Type, IComponent<IEntity>>(cache);
+                updated.Add(typeof(T), match);
+                Volatile.Write(ref _componentSearchCache, updated);
+                return match == null ? default : (T)match;
+            }
         }
 
         public T[] GetComponents<T>()
@@ -567,7 +623,9 @@ namespace Hedra.Engine.EntitySystem
             var beforeComponents = default(IComponent<IEntity>[]);
             lock (_componentsLock)
             {
-                beforeComponents = _components.ToArray();
+                // An update owns an immutable snapshot even when callbacks mutate
+                // registration. Only a membership change needs another copy.
+                beforeComponents = _componentSnapshot ??= _components.ToArray();
             }
 
             for (var i = beforeComponents.Length - 1; i > -1; --i)

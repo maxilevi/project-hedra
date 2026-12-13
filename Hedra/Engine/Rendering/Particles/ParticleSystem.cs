@@ -6,6 +6,7 @@
  */
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
 using Hedra.Core;
@@ -133,13 +134,25 @@ namespace Hedra.Engine.Rendering.Particles
 
             lock (_lock)
             {
-                for (var i = 0; i < _particles.Count; i++)
+                var count = _particles.Count;
+                var remaining = 0;
+                for (var i = 0; i < count; i++)
                 {
                     var randomRotation = RandomRotation
                         ? Mathf.RandomVector3(Utils.Rng) * 150 * Time.DeltaTime
                         : Vector3.Zero;
-                    if (!_particles[i].Update(DeltaTime, randomRotation)) _particles.RemoveAt(i);
+                    var particle = _particles[i];
+                    if (!particle.Update(DeltaTime, randomRotation))
+                    {
+                        // Match the forward-removal loop: its successor waits
+                        // until the next tick. Avoid shifting the rest of the list.
+                        if (++i < count) _particles[remaining++] = _particles[i];
+                        continue;
+                    }
+                    if (remaining != i) _particles[remaining] = particle;
+                    remaining++;
                 }
+                if (remaining != count) _particles.RemoveRange(remaining, count - remaining);
 
                 BuildBufferAndSendToGPU();
             }
@@ -223,20 +236,37 @@ namespace Hedra.Engine.Rendering.Particles
         {
             if (_particles.Count <= 0) return;
             var count = _particles.Count;
-            var arrayLength = count * 5;
-            var vec4S = new Vector4[arrayLength];
-            for (var i = count - 1; i > -1; i--)
+            var vec4S = ArrayPool<Vector4>.Shared.Rent(checked(count * 5));
+            var queued = false;
+            try
             {
-                var transMatrix = ConstructTransformationMatrix(_particles[i].Position, _particles[i].Rotation,
-                    _particles[i].Scale);
-                vec4S[i * 5 + 0] = _particles[i].Color;
-                vec4S[i * 5 + 1] = transMatrix.Column0();
-                vec4S[i * 5 + 2] = transMatrix.Column1();
-                vec4S[i * 5 + 3] = transMatrix.Column2();
-                vec4S[i * 5 + 4] = transMatrix.Column3();
-            }
+                for (var i = count - 1; i > -1; i--)
+                {
+                    var transMatrix = ConstructTransformationMatrix(_particles[i].Position, _particles[i].Rotation,
+                        _particles[i].Scale);
+                    vec4S[i * 5 + 0] = _particles[i].Color;
+                    vec4S[i * 5 + 1] = transMatrix.Column0();
+                    vec4S[i * 5 + 2] = transMatrix.Column1();
+                    vec4S[i * 5 + 3] = transMatrix.Column2();
+                    vec4S[i * 5 + 4] = transMatrix.Column3();
+                }
 
-            Executer.ExecuteOnMainThread(() => { UpdateVbo(vec4S, count); });
+                Executer.ExecuteOnMainThread(() =>
+                {
+                    // Executer may replay completed calls after a later call fails.
+                    // A failed upload still owns its data for the next retry.
+                    if (vec4S == null) return;
+                    UpdateVbo(vec4S, count);
+                    var completed = vec4S;
+                    vec4S = null;
+                    ArrayPool<Vector4>.Shared.Return(completed);
+                });
+                queued = true;
+            }
+            finally
+            {
+                if (!queued && vec4S != null) ArrayPool<Vector4>.Shared.Return(vec4S);
+            }
         }
 
         private void BuildBuffers()
@@ -249,7 +279,7 @@ namespace Hedra.Engine.Rendering.Particles
         private void UpdateVbo(Vector4[] Vec4S, int Count)
         {
             if (Disposed) return;
-            _particleVbo.Update(Vec4S, Vec4S.Length * HedraSize.Vector4);
+            _particleVbo.Update(Vec4S, checked(Count * 5), checked(Count * Particle3D.SizeInBytes));
             _particlesInMemory = Count;
         }
 

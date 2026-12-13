@@ -7,6 +7,7 @@ using Hedra.Engine.CacheSystem;
 using Hedra.Engine.IO;
 using Hedra.Engine.Native;
 using Hedra.Engine.Rendering;
+using Hedra.Engine.Rendering.Geometry;
 using Hedra.Framework;
 using Hedra.Game;
 using Hedra.Numerics;
@@ -85,12 +86,11 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
             var nativeStatic = new NativeVertexData(Allocator);
             var nativeInstance = new NativeVertexData(Allocator);
-            var distribution = new RandomDistribution();
             var instanceElements = Mesh.InstanceElements;
             for (var i = 0; i < instanceElements.Length; i++)
             {
                 if (instanceElements[i].SkipOnLod && Lod != 1) continue;
-                ProcessInstanceData(Allocator, instanceElements[i], nativeStatic, i, Lod, distribution,
+                ProcessInstanceData(Allocator, instanceElements[i], nativeStatic, i, Lod,
                     instanceElements[i].CanSimplifyProgramatically ? LODMap[Lod] : -1);
             }
 
@@ -99,7 +99,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             {
                 var lodedInstanceElements = Mesh.LodAffectedInstanceElements;
                 for (var i = 0; i < lodedInstanceElements.Length; i++)
-                    ProcessInstanceData(Allocator, lodedInstanceElements[i], nativeInstance, i, Lod, distribution,
+                    ProcessInstanceData(Allocator, lodedInstanceElements[i], nativeInstance, i, Lod,
                         1f / Lod);
             }
             
@@ -131,14 +131,16 @@ namespace Hedra.Engine.Generation.ChunkSystem
         }
         
         private void ProcessInstanceData(IAllocator Allocator, InstanceData Instance, NativeVertexData Model, int Index,
-            int Lod, RandomDistribution Distribution, float SimplificationThreshold = -1)
+            int Lod, float SimplificationThreshold = -1)
         {
             var element = Instance.Get(Lod);
+            if (!(SimplificationThreshold > 0 && SimplificationThreshold < 1f) &&
+                TryAppendInstance(element, Model, Index)) return;
             var model = element.OriginalMesh.NativeClone(Allocator);
             model.Transform(element.TransMatrix);
 
-            SetColor(model, element, Index, Distribution);
-            SetExtraData(model, element, Distribution);
+            SetColor(model, element, Index);
+            SetExtraData(model, element);
             if (SimplificationThreshold > 0 && SimplificationThreshold < 1f)
             {
                 model.UniqueVertices();
@@ -151,10 +153,86 @@ namespace Hedra.Engine.Generation.ChunkSystem
             model.Dispose();
         }
 
-        private static void PackAndAddModel(NativeVertexData InstanceModel, NativeVertexData Model)
+        private unsafe bool TryAppendInstance(InstanceData Element, NativeVertexData Target, int Index)
         {
+            var source = Element.OriginalMesh;
+            // Keep custom collections, callback-capable cache providers, graduated
+            // colors, and malformed streams on the original preparation path.
+            if (source == null || source.GetType() != typeof(VertexData) || Element.GraduateColor ||
+                !SimpleCacheKey(Element.ColorCache) || !SimpleCacheKey(Element.ExtraDataCache)) return false;
+            if ((Element.ColorCache != null || Element.ExtraDataCache != null) &&
+                CacheManager.Provider.GetType() != typeof(CacheProvider)) return false;
+            if (Element.ColorCache != null && !ReferenceEquals(CacheManager.CachedColors.Comparer, EqualityComparer<object>.Default)) return false;
+            if (Element.ExtraDataCache != null && !ReferenceEquals(CacheManager.CachedExtradata.Comparer, EqualityComparer<object>.Default)) return false;
+
+            var replacementColors = Element.ColorCache != null && CacheManager.CachedColors.ContainsKey(Element.ColorCache)
+                ? CacheManager.CachedColors[Element.ColorCache] : Element.Colors;
+            var replacementExtras = Element.ExtraDataCache != null && CacheManager.CachedExtradata.ContainsKey(Element.ExtraDataCache)
+                ? CacheManager.CachedExtradata[Element.ExtraDataCache] : Element.ExtraData;
+            if (replacementColors != null && Element.VariateColor && World.Provider?.GetType() != typeof(WorldProvider)) return false;
+            var colors = replacementColors ?? source.Colors;
+            var extras = replacementExtras ?? source.Extradata;
+            if (!SimpleCollection(colors) || !SimpleCollection(extras)) return false;
+            var resetExtras = replacementExtras != null && !Element.HasExtraData;
+            var vertices = source.Vertices.Count;
+            if (colors.Count != vertices || !resetExtras && extras.Count != vertices) return false;
+
+            var vertexStart = Target.Vertices.Count;
+            var normalStart = Target.Normals.Count;
+            var colorStart = Target.Colors.Count;
+            var extraStart = Target.Extradata.Count;
+            var indexStart = Target.Indices.Count;
+            Target.Vertices.AddRange(source.Vertices);
+            Target.Colors.AddRange(colors);
+            Target.Normals.AddRange(source.Normals);
+            Target.Indices.AddRange(source.Indices);
+            var indexCount = Target.Indices.Count - indexStart;
+            if (resetExtras)
+            {
+                // Append zeros without allocating a temporary native model.
+                for (var i = 0; i < vertices; i++) Target.Extradata.Add(0f);
+            }
+            else Target.Extradata.AddRange(extras);
+
+            // Any append can relocate the arena. Resolve all buffer views only
+            // after capacity growth is complete; the following loops allocate nothing.
+            MeshOperations.TransformAppended(Target, Element.TransMatrix, vertexStart, normalStart);
+            if (replacementColors != null && Element.VariateColor)
+            {
+                var variation = (RandomDistribution.FirstFloatForSeed(OffsetX + OffsetZ + World.Seed + Index) * 2f - 1f) * (24 / 256f);
+                var colorsToVary = (Vector4*)Target.Colors.Pointer + colorStart;
+                for (var i = 0; i < vertices; i++) colorsToVary[i] += new Vector4(variation, variation, variation, 0);
+            }
+            if (replacementExtras != null)
+            {
+                var random = RandomDistribution.FirstFloatForSeed(Unique.GenerateSeed(Element.Position.Xz()));
+                var extrasToPack = (float*)Target.Extradata.Pointer + extraStart;
+                for (var i = 0; i < vertices; i++)
+                {
+                    if (extrasToPack[i] != 0 && extrasToPack[i] != -10f)
+                        extrasToPack[i] = Mathf.Pack(new Vector2(extrasToPack[i], random), 2048);
+                    if (extrasToPack[i] == -10f) extrasToPack[i] = -1f;
+                }
+            }
+            var outputColors = (Vector4*)Target.Colors.Pointer + colorStart;
+            var outputExtras = (float*)Target.Extradata.Pointer + extraStart;
+            var outputIndices = (uint*)Target.Indices.Pointer + indexStart;
+            for (var i = 0; i < vertices; i++) outputColors[i] = new Vector4(outputColors[i].Xyz(), outputExtras[i]);
+            var offset = (uint)vertexStart;
+            for (var i = 0; i < indexCount; i++) outputIndices[i] = unchecked(outputIndices[i] + offset);
+            return true;
+        }
+
+        private static bool SimpleCacheKey(object Key) => Key == null || Key.GetType() == typeof(object) || Key is float || Key is Vector4;
+        private static bool SimpleCollection<T>(IList<T> Collection) => Collection != null &&
+            (Collection.GetType() == typeof(List<T>) || Collection.GetType() == typeof(T[]));
+
+        private static unsafe void PackAndAddModel(NativeVertexData InstanceModel, NativeVertexData Model)
+        {
+            var colors = (Vector4*)InstanceModel.Colors.Pointer;
+            var extras = (float*)InstanceModel.Extradata.Pointer;
             for (var i = 0; i < InstanceModel.Extradata.Count; i++)
-                InstanceModel.Colors[i] = new Vector4(InstanceModel.Colors[i].Xyz(), InstanceModel.Extradata[i]);
+                colors[i] = new Vector4(colors[i].Xyz(), extras[i]);
 
             AddManually(
                 Model.Vertices, Model.Normals, Model.Colors, Model.Extradata, Model.Indices,
@@ -163,14 +241,20 @@ namespace Hedra.Engine.Generation.ChunkSystem
             );
         }
 
-        private static void AddManually(IList<Vector3> Vertices, IList<Vector3> Normals, IList<Vector4> Colors,
+        private static unsafe void AddManually(IList<Vector3> Vertices, IList<Vector3> Normals, IList<Vector4> Colors,
             IList<float> Extradata, IList<uint> Indices,
             IList<Vector3> NewVertices, IList<Vector3> NewNormals, IList<Vector4> NewColors, IList<float> NewExtradata,
             IList<uint> NewIndices)
         {
             /* Manually add these vertex data's for maximum performance */
-            for (var k = 0; k < NewIndices.Count; k++)
-                NewIndices[k] += (uint)Vertices.Count;
+            if (NewIndices is NativeList<uint> nativeIndices && Vertices is NativeList<Vector3>)
+            {
+                var indices = (uint*)nativeIndices.Pointer;
+                var offset = (uint)Vertices.Count;
+                for (var k = 0; k < nativeIndices.Count; k++) indices[k] = unchecked(indices[k] + offset);
+            }
+            else
+                for (var k = 0; k < NewIndices.Count; k++) NewIndices[k] += (uint)Vertices.Count;
 
             Append(Vertices, NewVertices);
             Append(Colors, NewColors);
@@ -197,7 +281,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     $"Vertex '{Model.Extradata.Count}' and color '{Model.Colors.Count}' mismatch");
         }
 
-        private void SetColor(NativeVertexData Model, InstanceData Element, int Index, RandomDistribution Distribution)
+        private unsafe void SetColor(NativeVertexData Model, InstanceData Element, int Index)
         {
             var replacement = Element.ColorCache != null && CacheManager.CachedColors.ContainsKey(Element.ColorCache)
                 ? CacheManager.CachedColors[Element.ColorCache]
@@ -209,10 +293,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
             if (Element.VariateColor)
             {
-                Distribution.Seed = OffsetX + OffsetZ + World.Seed + Index;
-                var variateFactor = (Distribution.NextFloat() * 2f - 1f) * (24 / 256f);
+                var variateFactor = (RandomDistribution.FirstFloatForSeed(OffsetX + OffsetZ + World.Seed + Index) * 2f - 1f) * (24 / 256f);
+                var colors = (Vector4*)Model.Colors.Pointer;
                 for (var l = 0; l < Model.Colors.Count; l++)
-                    Model.Colors[l] += new Vector4(variateFactor, variateFactor, variateFactor, 0);
+                    colors[l] += new Vector4(variateFactor, variateFactor, variateFactor, 0);
             }
 
             if (Model.Colors.Count != Model.Vertices.Count)
@@ -227,7 +311,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (Element.GraduateColor) Model.GraduateColor(Vector3.UnitY);
         }
 
-        private static void SetExtraData(NativeVertexData Model, InstanceData Element, RandomDistribution Distribution)
+        private static unsafe void SetExtraData(NativeVertexData Model, InstanceData Element)
         {
             var replacement = Element.ExtraDataCache != null &&
                               CacheManager.CachedExtradata.ContainsKey(Element.ExtraDataCache)
@@ -242,15 +326,15 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 Model.Extradata.Set(0, Model.Vertices.Count);
 
             /* Pack some randomness to the wind values */
-            Distribution.Seed = Unique.GenerateSeed(Element.Position.Xz());
-            var rng = Distribution.NextFloat();
+            var rng = RandomDistribution.FirstFloatForSeed(Unique.GenerateSeed(Element.Position.Xz()));
+            var extras = (float*)Model.Extradata.Pointer;
             for (var k = 0; k < Model.Extradata.Count; k++)
             {
-                if (Model.Extradata[k] != 0 && Model.Extradata[k] != -10f)
-                    Model.Extradata[k] = Mathf.Pack(new Vector2(Model.Extradata[k], rng), 2048);
+                if (extras[k] != 0 && extras[k] != -10f)
+                    extras[k] = Mathf.Pack(new Vector2(extras[k], rng), 2048);
 
-                if (Model.Extradata[k] == -10f)
-                    Model.Extradata[k] = -1f;
+                if (extras[k] == -10f)
+                    extras[k] = -1f;
             }
         }
     }

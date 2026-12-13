@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <TargetFramework Condition="'$(HedraTargetFramework)' != ''">$(HedraTargetFramework)</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <_GetChildProjectCopyToOutputDirectoryItems>false</_GetChildProjectCopyToOutputDirectoryItems>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../Hedra/Hedra.csproj" /></ItemGroup>
+</Project>

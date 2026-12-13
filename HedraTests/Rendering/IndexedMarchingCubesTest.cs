@@ -9,8 +9,9 @@ namespace HedraTests.Rendering
 {
     public class IndexedMarchingCubesTest
     {
-        [Test]
-        public void RollingEdgeCachePreservesBitsAcrossLayersDirectionsAndZeroDensityCorners()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RollingEdgeCachePreservesBitsAcrossLayersDirectionsAndZeroDensityCorners(bool Batch)
         {
             using var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 16, 128);
             var reference = new NativeVertexData(allocator);
@@ -18,7 +19,7 @@ namespace HedraTests.Rendering
             var map = new Dictionary<Vector3, int>();
             var triangles = MarchingCubes.NewTriangleBuffer();
             var vertices = MarchingCubes.NewVertexBuffer();
-            using var buffer = new MarchingCubes.IndexedCellBuffer(1, 4);
+            using var buffer = new MarchingCubes.IndexedCellBuffer(1, 4, BatchEmission: Batch);
             var rng = new Random(53);
             var density = new float[5, 6, 5];
             for (var x = 0; x < 5; x++)
@@ -46,6 +47,7 @@ namespace HedraTests.Rendering
                 buffer.PrepareCell(x, y, z);
                 MarchingCubes.PolygoniseIndexedForRendering(ref cell, vertices, actual, color, water, river, map, buffer);
             }
+            buffer.Flush(actual);
             reference.UniqueVertices();
             Assert.AreEqual(reference.Vertices.Count, actual.Vertices.Count);
             for (var i = 0; i < reference.Vertices.Count; i++)

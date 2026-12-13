@@ -27,11 +27,12 @@ namespace HedraTests.Rendering
             foreach (var lod in new[] { 1, 2, 4, 8 })
             {
                 Utils.Rng = new Random(43);
-                var output = terrain.RawMesh(allocator, lod, true);
+                var topology = Environment.GetEnvironmentVariable("HEDRA_MESH_EXPORT_TOPOLOGY") == "1";
+                var output = topology ? terrain.RawTopologicalMesh(allocator, lod, true) : terrain.RawMesh(allocator, lod, true);
                 try
                 {
                     var mesh = output.StaticData;
-                    mesh.UniqueVertices();
+                    if (!topology) mesh.UniqueVertices();
                     var border = new ChunkMeshBorderDetector().ProcessEntireBorder(mesh, Vector3.Zero, new Vector3(128, 0, 128));
                     using var writer = new BinaryWriter(File.Create(Path.Combine(directory, $"{Shape}-lod{lod}.bin")));
                     writer.Write(0x484d4553);

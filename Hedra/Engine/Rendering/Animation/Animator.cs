@@ -7,9 +7,10 @@
  * To change this template use Tools | Options | Coding | Edit Standard Headers.
  */
 
-using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Hedra.Core;
 using Hedra.Framework;
 using Hedra.Game;
@@ -27,6 +28,7 @@ namespace Hedra.Engine.Rendering.Animation
         private readonly Dictionary<JointName, JointTransform> _currentPose;
         private readonly ObjectPool<KeyFrame[]> _framePool;
         private Dictionary<JointName, JointTransform> _pose;
+        private readonly JointName[] _poseKeys;
         private readonly ObjectPool<List<JointName>> _stringListPool;
 
         public Animator(Joint RootJoint)
@@ -39,6 +41,10 @@ namespace Hedra.Engine.Rendering.Animation
             _currentBlendPose = new Dictionary<JointName, JointTransform>();
             _pose = new Dictionary<JointName, JointTransform>();
             SetupDictionaries(_rootJoint);
+            // This private pose is initialized from the skeleton once. Animation
+            // keyframes may have extra curves, but never add keys to this pose.
+            _poseKeys = new JointName[_pose.Count];
+            _pose.Keys.CopyTo(_poseKeys, 0);
         }
 
         public float AnimationTime { get; private set; }
@@ -214,20 +220,23 @@ namespace Hedra.Engine.Rendering.Animation
         private void ApplyPoseToJoints(Dictionary<JointName, JointTransform> CurrentPose, Joint Root,
             Matrix4x4 ParentTransform)
         {
-            void DoApply(Joint Node)
-            {
-                var currentLocalTransform = CurrentPose[Node.Name];
-                var currentTransform = currentLocalTransform.LocalTransform * ParentTransform;
-                for (var i = 0; i < Node.Children.Count; i++)
-                    ApplyPoseToJoints(CurrentPose, Node.Children[i], currentTransform);
-                currentTransform = Node.InverseBindTransform * currentTransform;
-                Node.AnimatedTransform = currentTransform;
-            }
-            DoApply(Root);
-            
-            ArmatureScaleMatrix = Matrix4x4.CreateScale(CurrentPose[ArmatureJointName].Scale);
-            ArmatureRotationMatrix = Matrix4x4.CreateFromQuaternion(CurrentPose[ArmatureJointName].Rotation);
-            ArmatureTranslationMatrix = Matrix4x4.CreateTranslation(CurrentPose[ArmatureJointName].Position);
+            ApplyJointPose(CurrentPose, Root, ParentTransform);
+            var armature = CurrentPose[ArmatureJointName];
+            ArmatureScaleMatrix = Matrix4x4.CreateScale(armature.Scale);
+            ArmatureRotationMatrix = Matrix4x4.CreateFromQuaternion(armature.Rotation);
+            ArmatureTranslationMatrix = Matrix4x4.CreateTranslation(armature.Position);
+        }
+
+        private static void ApplyJointPose(Dictionary<JointName, JointTransform> CurrentPose, Joint Node,
+            Matrix4x4 ParentTransform)
+        {
+            // No dictionary entries are added during application. Updating the
+            // stored transform also retains its existing local-matrix cache.
+            ref var local = ref CollectionsMarshal.GetValueRefOrNullRef(CurrentPose, Node.Name);
+            if (Unsafe.IsNullRef(ref local)) throw new KeyNotFoundException();
+            var current = local.LocalTransform * ParentTransform;
+            for (var i = 0; i < Node.Children.Count; i++) ApplyJointPose(CurrentPose, Node.Children[i], current);
+            Node.AnimatedTransform = Node.InverseBindTransform * current;
         }
 
         public Matrix4x4 ArmatureScaleMatrix { get; private set; } = Matrix4x4.Identity;
@@ -273,41 +282,23 @@ namespace Hedra.Engine.Rendering.Animation
         }
 
         private Dictionary<JointName, JointTransform> InterpolatePoses
-        (Dictionary<JointName, JointTransform> Pose, IDictionary<JointName, JointTransform> TargetPose, float Progression,
+        (Dictionary<JointName, JointTransform> Pose, Dictionary<JointName, JointTransform> TargetPose, float Progression,
             out bool Interpolated)
         {
-            if (Pose.Count > 60)
-            {
-                int a = 0;
-            }
-            
             var interpolated = false;
-            var pool = ArrayPool<KeyValuePair<JointName, JointTransform>>.Shared;
-            var buffer = pool.Rent(Pose.Count);
-            CopyToArray(Pose, buffer);
-            for (var i = 0; i < Pose.Count; ++i)
+            for (var i = 0; i < _poseKeys.Length; ++i)
             {
-                var pair = buffer[i];
-                var previousTransform = pair.Value;
-                var nextTransform = TargetPose[pair.Key];
-                var areEqual = previousTransform.Equals(nextTransform);
-                Pose[pair.Key] =
-                    areEqual
-                        ? previousTransform
-                        : JointTransform.Interpolate(previousTransform, nextTransform, Progression);
+                var key = _poseKeys[i];
+                ref var previousTransform = ref CollectionsMarshal.GetValueRefOrNullRef(Pose, key);
+                // Both private poses retain every rig key registered at construction.
+                ref var nextTransform = ref CollectionsMarshal.GetValueRefOrNullRef(TargetPose, key);
+                var areEqual = previousTransform.Equals(in nextTransform);
+                if (!areEqual) previousTransform = JointTransform.Interpolate(in previousTransform, in nextTransform, Progression);
                 interpolated |= !areEqual;
             }
 
-            pool.Return(buffer);
             Interpolated = interpolated;
             return Pose;
-        }
-
-        private void CopyToArray(Dictionary<JointName, JointTransform> Pose, KeyValuePair<JointName, JointTransform>[] Buffer)
-        {
-            var i = 0;
-            foreach (var pair in Pose)
-                Buffer[i++] = pair;
         }
 
         private Dictionary<JointName, JointTransform> InterpolateJointPosesFromKeyframes(KeyFrame PreviousFrame,
@@ -315,9 +306,9 @@ namespace Hedra.Engine.Rendering.Animation
         {
             foreach (var pair in PreviousFrame.Pose)
             {
-                var previousTransform = PreviousFrame.Pose[pair.Key];
+                var previousTransform = pair.Value;
                 var nextTransform = NextFrame.Pose[pair.Key];
-                var currentTransform = JointTransform.Interpolate(previousTransform, nextTransform, Progression);
+                var currentTransform = JointTransform.Interpolate(in previousTransform, in nextTransform, Progression);
                 Pose[pair.Key] = currentTransform;
             }
 

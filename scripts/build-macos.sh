@@ -2,14 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo 'Run this script on macOS.' >&2; exit 1; }
+source scripts/macos-dotnet-env.sh
 ./build-deps-macos.sh
 arch="${HEDRA_ARCH:-$(uname -m)}"
 case "$arch" in arm64) rid=osx-arm64 ;; x86_64) rid=osx-x64 ;; esac
-# The asset compiler targets .NET 6; allow a newer installed SDK's runtime for this build tool.
-DOTNET_ROLL_FORWARD=Major dotnet publish Hedra/Hedra.csproj -c Release -r "$rid" \
+# Allow the installed SDK's runtime to run the asset compiler when needed.
+DOTNET_ROLL_FORWARD=Major "$hedra_dotnet" publish Hedra/Hedra.csproj -c Release -r "$rid" "${hedra_framework_args[@]}" \
   -p:Platform=AnyCPU --self-contained true
-output="Hedra/bin/Release/netcoreapp6.0/$rid"
-app="$PWD/.macos-build/Project Hedra.app"
+output="Hedra/bin/Release/$hedra_game_tfm/$rid"
+hedra_default_app='Project Hedra.app'
+[[ "${HEDRA_TARGET_FRAMEWORK:-}" != net10.0 ]] || hedra_default_app='Project Hedra .NET10.app'
+hedra_app_name="${HEDRA_APP_NAME:-$hedra_default_app}"
+[[ "$hedra_app_name" == *.app && "$hedra_app_name" != */* ]] || { echo 'HEDRA_APP_NAME must be an .app filename.' >&2; exit 1; }
+app="$PWD/.macos-build/$hedra_app_name"
 mkdir -p "$app/Contents/MacOS"
 rsync -a --delete --exclude Assets --exclude Shaders --exclude Sounds --exclude x86 --exclude x64 --exclude Characters --exclude Crashes --exclude log.txt \
   "$output/publish/" "$app/Contents/MacOS/"

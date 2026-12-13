@@ -18,6 +18,13 @@ namespace Hedra.Engine.Rendering.Core
         public static int Count => Textures.Count;
         public static uint[] All => Textures.Keys.ToArray();
 
+        // Cached UI images have immutable filtering metadata. Explicit-gradient
+        // multi-texture batches preserve linear level-zero sampling; nearest
+        // and mipmapped images retain the original implicit-derivative path.
+        internal static bool UsesLinearGuiFiltering(uint Id) => Id == 0 ||
+            Textures.TryGetValue(Id, out var information) && !information.IsDefault &&
+            information.Min == TextureMinFilter.Linear && information.Mag == TextureMagFilter.Linear;
+
         public static void Use(uint Id)
         {
             if (Id == 0) return;

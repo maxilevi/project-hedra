@@ -36,6 +36,7 @@ namespace Hedra.Engine.Rendering.Animation
         private static readonly Texture3D NoiseTexture;
         private readonly List<ModelData> _addedModels;
         private readonly Animator _animator;
+        private readonly JointMatrixPalette _jointPalette = new JointMatrixPalette();
         private readonly object _syncRoot;
         private ModelData _baseModelData;
         private Vector3 _cachePosition;
@@ -346,34 +347,34 @@ namespace Hedra.Engine.Rendering.Animation
         private void DoDrawModel(Matrix4x4 ProjectionViewMat, Matrix4x4 ViewMatrix)
         {
             _shader.Bind();
-            _shader["noiseTexture"] = 1;
+            _shader.SetUniform("noiseTexture", 1);
 
             if (_shader == DeathShader && CompatibilityManager.SupportsGeometryShaders)
             {
                 Renderer.Enable(EnableCap.Blend); 
-                DeathShader["viewMatrix"] = ViewMatrix;
-                DeathShader["disposeTime"] = DisposeTime;
+                DeathShader.SetUniform("viewMatrix", ViewMatrix);
+                DeathShader.SetUniform("disposeTime", DisposeTime);
             }
 
             _shader["jointTransforms"] = JointTransforms;
-            _shader["projectionViewMatrix"] = ProjectionViewMat;
+            _shader.SetUniform("projectionViewMatrix", ProjectionViewMat);
             if (_shader == DefaultShader || !CompatibilityManager.SupportsGeometryShaders)
-                _shader["PlayerPosition"] = GameManager.Player.Position;
+                _shader.SetUniform("PlayerPosition", GameManager.Player.Position);
 
             if (GameSettings.Shadows)
             {
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, ShadowRenderer.ShadowFbo.TextureId[0]);
-                _shader["ShadowTex"] = 0;
+                _shader.SetUniform("ShadowTex", 0);
                 if (_shader == DefaultShader || !CompatibilityManager.SupportsGeometryShaders)
-                    _shader["ShadowMVP"] = ShadowRenderer.ShadowMvp;
+                    _shader.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
             }
 
-            _shader["UseShadows"] = GameSettings.Shadows ? 1.0f : 0.0f;
-            _shader["UseFog"] = ApplyFog ? 1 : 0;
-            _shader["Alpha"] = Alpha;
-            _shader["Tint"] = Tint + BaseTint;
-            _shader["BaseScale"] = _baseScale;
+            _shader.SetUniform("UseShadows", GameSettings.Shadows ? 1.0f : 0.0f);
+            _shader.SetUniform("UseFog", ApplyFog ? 1 : 0);
+            _shader.SetUniform("Alpha", Alpha);
+            _shader.SetUniform("Tint", Tint + BaseTint);
+            _shader.SetUniform("BaseScale", _baseScale);
 
             Data.Bind();
 
@@ -385,9 +386,9 @@ namespace Hedra.Engine.Rendering.Animation
             {
                 Renderer.Enable(EnableCap.Blend);
                 Renderer.Disable(EnableCap.DepthTest);
-                _shader["Outline"] = Outline ? 1 : 0;
-                _shader["OutlineColor"] = OutlineColor;
-                _shader["Time"] = Time.IndependentDeltaTime;
+                _shader.SetUniform("Outline", Outline ? 1 : 0);
+                _shader.SetUniform("OutlineColor", OutlineColor);
+                _shader.SetUniform("Time", Time.IndependentDeltaTime);
                 _indices.Bind();
                 Renderer.DrawElements(PrimitiveType.Triangles, _indices.Count, DrawElementsType.UnsignedInt,
                     IntPtr.Zero);
@@ -395,7 +396,7 @@ namespace Hedra.Engine.Rendering.Animation
                 Renderer.Enable(EnableCap.DepthTest);
             }
 
-            _shader["Outline"] = 0;
+            _shader.SetUniform("Outline", 0);
 
             Data.Unbind();
             _shader.Unbind();
@@ -456,19 +457,7 @@ namespace Hedra.Engine.Rendering.Animation
         {
             var scaleAndRotation = _animator.ArmatureScaleMatrix * ScaleMatrix * _animator.ArmatureRotationMatrix * RotationMatrix;
             var transformationAndPosition = TransformationMatrix * PositionMatrix * _animator.ArmatureTranslationMatrix;
-            var queue = new Queue<Joint>();
-            queue.Enqueue(HeadJoint);
-            while (queue.Count != 0)
-            {
-                var current = queue.Dequeue();
-                var transform = current.AnimatedTransform == new Matrix4x4()
-                    ? Matrix4x4.Identity
-                    : current.AnimatedTransform;
-                if (current.Index != -1)
-                    JointMatrices[current.Index] = transform * scaleAndRotation * current.TransformationMatrix *
-                                                   transformationAndPosition;
-                for (var i = 0; i < current.Children.Count; i++) queue.Enqueue(current.Children[i]);
-            }
+            _jointPalette.Update(HeadJoint, JointMatrices, scaleAndRotation, transformationAndPosition);
         }
 
         public Matrix4x4 MatrixFromJoint(Joint TargetJoint)

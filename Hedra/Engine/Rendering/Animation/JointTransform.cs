@@ -92,6 +92,16 @@ namespace Hedra.Engine.Rendering.Animation
             return new JointTransform(sca, pos, rot);
         }
 
+        // The animator already owns stable local values/references. Avoid copying
+        // their cached matrices just to read position, scale and rotation.
+        internal static JointTransform Interpolate(in JointTransform FrameA, in JointTransform FrameB, float Progression)
+        {
+            var sca = Interpolate(FrameA.Scale, FrameB.Scale, Progression);
+            var pos = Interpolate(FrameA.Position, FrameB.Position, Progression);
+            var rot = Extensions.SlerpExt(FrameA.Rotation, FrameB.Rotation, Progression);
+            return new JointTransform(sca, pos, rot);
+        }
+
         /**
          * Linearly interpolates between two translations based on a "progression"
          * value.
@@ -117,6 +127,9 @@ namespace Hedra.Engine.Rendering.Animation
         {
             return Position.Equals(Other.Position) && Rotation.Equals(Other.Rotation) && Scale.Equals(Other.Scale);
         }
+
+        internal readonly bool Equals(in JointTransform Other) =>
+            Position.Equals(Other.Position) && Rotation.Equals(Other.Rotation) && Scale.Equals(Other.Scale);
 
         public override bool Equals(object Obj)
         {

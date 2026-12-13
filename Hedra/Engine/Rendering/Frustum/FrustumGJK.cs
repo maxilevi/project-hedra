@@ -14,19 +14,13 @@ namespace Hedra.Engine.Rendering.Frustum
 {
     public static class FrustumGJK
     {
-        private static readonly Func<Simplex, bool>[] SimplexUpdateFuncs;
-        private static Vector3 _direction;
-
-        static FrustumGJK()
+        private struct LocalSimplex
         {
-            SimplexUpdateFuncs = new Func<Simplex, bool>[(int)SimplexType.MaxCount];
-            SimplexUpdateFuncs[(int)SimplexType.Point] = Simplex => false;
-            SimplexUpdateFuncs[(int)SimplexType.Edge] = SimplexEdgeUpdate;
-            SimplexUpdateFuncs[(int)SimplexType.Face] = SimplexFaceUpdate;
-            SimplexUpdateFuncs[(int)SimplexType.Tetrahedron] = SimplexTetrahedronUpdate;
+            public Vector3 A, B, C, D;
+            public SimplexType Type;
         }
 
-        private static Vector3 SupportPoint(Vector3[] Points, Vector3 Direction)
+        private static Vector3 SupportPoint(ReadOnlySpan<Vector3> Points, Vector3 Direction)
         {
             var highest = float.MinValue;
             var support = Vector3.Zero;
@@ -44,98 +38,124 @@ namespace Hedra.Engine.Rendering.Frustum
             return support;
         }
 
-        private static SimplexVertex SupportPoint(Vector3 Direction, Vector3[] Points1, Vector3[] Points2)
+        private static Vector3 SupportPoint(Vector3 Direction, ReadOnlySpan<Vector3> Points1, ReadOnlySpan<Vector3> Points2)
         {
-            var a = SupportPoint(Points1, Direction);
-            var b = SupportPoint(Points2, -Direction);
-            return new SimplexVertex
-            {
-                SupportA = a,
-                SupportB = b,
-                SupportPoint = a - b
-            };
+            return SupportPoint(Points1, Direction) - SupportPoint(Points2, -Direction);
         }
 
         public static bool Collides(Vector3[] Points1, Vector3[] Points2)
         {
-            var simplex = Simplex.Cache;
-            simplex.Lock();
+            return Collides(new ReadOnlySpan<Vector3>(Points1, 0, Points1.Length),
+                new ReadOnlySpan<Vector3>(Points2, 0, Points2.Length));
+        }
 
-            _direction = Vector3.One;
-            simplex.A = SupportPoint(_direction, Points1, Points2);
+        internal static bool Collides(ReadOnlySpan<Vector3> Points1, ReadOnlySpan<Vector3> Points2)
+        {
+            var simplex = new LocalSimplex();
+            var direction = Vector3.One;
+            simplex.A = SupportPoint(direction, Points1, Points2);
             simplex.Type = SimplexType.Point;
-            _direction = -_direction;
-
+            direction = -direction;
             for (var i = 0; i < 10; ++i)
             {
-                var newSimplexVertex = SupportPoint(_direction, Points1, Points2);
-
-                if (newSimplexVertex.SupportPoint.Dot(_direction) <= 0)
-                {
-                    simplex.Unlock();
-                    return false;
-                }
-
+                var point = SupportPoint(direction, Points1, Points2);
+                if (point.Dot(direction) <= 0) return false;
                 if (simplex.Type == SimplexType.Point)
                 {
                     simplex.B = simplex.A;
-                    simplex.A = newSimplexVertex;
+                    simplex.A = point;
                     simplex.Type = SimplexType.Edge;
                 }
-
                 else if (simplex.Type == SimplexType.Edge)
                 {
                     simplex.C = simplex.B;
                     simplex.B = simplex.A;
-                    simplex.A = newSimplexVertex;
+                    simplex.A = point;
                     simplex.Type = SimplexType.Face;
                 }
-
                 else if (simplex.Type == SimplexType.Face)
                 {
                     simplex.D = simplex.C;
                     simplex.C = simplex.B;
                     simplex.B = simplex.A;
-                    simplex.A = newSimplexVertex;
+                    simplex.A = point;
                     simplex.Type = SimplexType.Tetrahedron;
                 }
-
-                if (UpdateSimplex(simplex))
-                {
-                    simplex.Unlock();
-                    return true;
-                }
+                if (UpdateSimplex(ref simplex, ref direction)) return true;
             }
-
-            simplex.Unlock();
             return false;
         }
 
-        private static bool UpdateSimplex(Simplex Simplex)
+        internal static bool Collides(in PackedSupportPoints Points1, in PackedBoxSupport Points2)
         {
-            return SimplexUpdateFuncs[(int)Simplex.Type](Simplex);
-        }
-
-        private static bool SimplexEdgeUpdate(Simplex Simplex)
-        {
-            var AO = -Simplex.A.SupportPoint;
-            var AB = Simplex.B.SupportPoint - Simplex.A.SupportPoint;
-            _direction = AB.Cross(AO).Cross(AB);
+            var simplex = new LocalSimplex();
+            var direction = Vector3.One;
+            simplex.A = Points1.InitialPositive - Points2.Support(-direction);
+            simplex.Type = SimplexType.Point;
+            direction = -direction;
+            for (var i = 0; i < 10; ++i)
+            {
+                // Every box starts with these same two frustum directions.
+                // Their support points are computed once per camera matrix.
+                var point = (i == 0 ? Points1.InitialNegative : Points1.Support(direction)) - Points2.Support(-direction);
+                if (point.Dot(direction) <= 0) return false;
+                if (simplex.Type == SimplexType.Point)
+                {
+                    simplex.B = simplex.A;
+                    simplex.A = point;
+                    simplex.Type = SimplexType.Edge;
+                }
+                else if (simplex.Type == SimplexType.Edge)
+                {
+                    simplex.C = simplex.B;
+                    simplex.B = simplex.A;
+                    simplex.A = point;
+                    simplex.Type = SimplexType.Face;
+                }
+                else if (simplex.Type == SimplexType.Face)
+                {
+                    simplex.D = simplex.C;
+                    simplex.C = simplex.B;
+                    simplex.B = simplex.A;
+                    simplex.A = point;
+                    simplex.Type = SimplexType.Tetrahedron;
+                }
+                if (UpdateSimplex(ref simplex, ref direction)) return true;
+            }
             return false;
         }
 
-        private static bool SimplexFaceUpdate(Simplex Simplex)
+        private static bool UpdateSimplex(ref LocalSimplex Simplex, ref Vector3 Direction)
         {
-            var AO = -Simplex.A.SupportPoint;
-            var AB = Simplex.B.SupportPoint - Simplex.A.SupportPoint;
-            var AC = Simplex.C.SupportPoint - Simplex.A.SupportPoint;
+            return Simplex.Type switch
+            {
+                SimplexType.Edge => SimplexEdgeUpdate(ref Simplex, ref Direction),
+                SimplexType.Face => SimplexFaceUpdate(ref Simplex, ref Direction),
+                SimplexType.Tetrahedron => SimplexTetrahedronUpdate(ref Simplex, ref Direction),
+                _ => false
+            };
+        }
+
+        private static bool SimplexEdgeUpdate(ref LocalSimplex Simplex, ref Vector3 Direction)
+        {
+            var AO = -Simplex.A;
+            var AB = Simplex.B - Simplex.A;
+            Direction = AB.Cross(AO).Cross(AB);
+            return false;
+        }
+
+        private static bool SimplexFaceUpdate(ref LocalSimplex Simplex, ref Vector3 Direction)
+        {
+            var AO = -Simplex.A;
+            var AB = Simplex.B - Simplex.A;
+            var AC = Simplex.C - Simplex.A;
             var FaceNormal = AB.Cross(AC);
 
             if (AB.Cross(FaceNormal).Dot(AO) > 0)
             {
                 Simplex.Type = SimplexType.Edge;
                 //A and B makes the edge.
-                _direction = AB.Cross(AO).Cross(AB); //Ab to Ao.
+                Direction = AB.Cross(AO).Cross(AB); //Ab to Ao.
                 return false;
             }
 
@@ -144,14 +164,14 @@ namespace Hedra.Engine.Rendering.Frustum
                 //A and B makes the edge.
                 Simplex.B = Simplex.C;
                 Simplex.Type = SimplexType.Edge;
-                _direction = AC.Cross(AO).Cross(AC); //Ac to Ao.
+                Direction = AC.Cross(AO).Cross(AC); //Ac to Ao.
                 return false;
             }
 
             if (FaceNormal.Dot(AO) > 0)
             {
                 //Above face.
-                _direction = FaceNormal;
+                Direction = FaceNormal;
                 return false;
             }
 
@@ -161,24 +181,24 @@ namespace Hedra.Engine.Rendering.Frustum
             Simplex.B = Simplex.C;
             Simplex.C = B0;
 
-            _direction = -FaceNormal;
+            Direction = -FaceNormal;
             return false;
         }
 
-        private static bool SimplexTetrahedronUpdate(Simplex Simplex)
+        private static bool SimplexTetrahedronUpdate(ref LocalSimplex Simplex, ref Vector3 Direction)
         {
-            var AO = -Simplex.A.SupportPoint;
+            var AO = -Simplex.A;
 
-            var AB = Simplex.B.SupportPoint - Simplex.A.SupportPoint;
-            var AC = Simplex.C.SupportPoint - Simplex.A.SupportPoint;
-            if (AB.Cross(AC).Dot(AO) > 0) return UpdateSimplexTetrahedronFace(AO, Simplex);
+            var AB = Simplex.B - Simplex.A;
+            var AC = Simplex.C - Simplex.A;
+            if (AB.Cross(AC).Dot(AO) > 0) return UpdateSimplexTetrahedronFace(AO, ref Simplex, ref Direction);
 
-            var AD = Simplex.D.SupportPoint - Simplex.A.SupportPoint;
+            var AD = Simplex.D - Simplex.A;
             if (AC.Cross(AD).Dot(AO) > 0)
             {
                 Simplex.B = Simplex.C;
                 Simplex.C = Simplex.D;
-                return UpdateSimplexTetrahedronFace(AO, Simplex);
+                return UpdateSimplexTetrahedronFace(AO, ref Simplex, ref Direction);
             }
 
             if (AD.Cross(AB).Dot(AO) > 0)
@@ -186,16 +206,16 @@ namespace Hedra.Engine.Rendering.Frustum
                 var OldB = Simplex.B;
                 Simplex.B = Simplex.D;
                 Simplex.C = OldB;
-                return UpdateSimplexTetrahedronFace(AO, Simplex);
+                return UpdateSimplexTetrahedronFace(AO, ref Simplex, ref Direction);
             }
 
             return true;
         }
 
-        private static bool UpdateSimplexTetrahedronFace(Vector3 AO, Simplex Simplex)
+        private static bool UpdateSimplexTetrahedronFace(Vector3 AO, ref LocalSimplex Simplex, ref Vector3 Direction)
         {
-            var AB = Simplex.B.SupportPoint - Simplex.A.SupportPoint;
-            var AC = Simplex.C.SupportPoint - Simplex.A.SupportPoint;
+            var AB = Simplex.B - Simplex.A;
+            var AC = Simplex.C - Simplex.A;
             var FaceNormal = AB.Cross(AC);
 
             if (AB.Cross(FaceNormal).Dot(AO) > 0)
@@ -203,7 +223,7 @@ namespace Hedra.Engine.Rendering.Frustum
                 //Test if origin it is in the voronoi region of the AB edge.
                 Simplex.Type = SimplexType.Edge;
                 //Get the perpendicular direction of the edge towards the origin.
-                _direction = AB.Cross(AO).Cross(AB);
+                Direction = AB.Cross(AO).Cross(AB);
                 return false;
             }
 
@@ -214,12 +234,12 @@ namespace Hedra.Engine.Rendering.Frustum
                 Simplex.B = Simplex.C;
                 Simplex.Type = SimplexType.Edge;
                 //Get the perpendicular direction of the edge towards the origin.
-                _direction = AC.Cross(AO).Cross(AC);
+                Direction = AC.Cross(AO).Cross(AC);
                 return false;
             }
 
             Simplex.Type = SimplexType.Face;
-            _direction = FaceNormal;
+            Direction = FaceNormal;
 
             return false;
         }

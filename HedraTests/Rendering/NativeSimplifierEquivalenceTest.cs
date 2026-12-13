@@ -18,10 +18,13 @@ namespace HedraTests.Rendering
         private delegate UIntPtr Simplify(IntPtr Output, IntPtr Indices, UIntPtr Count, IntPtr Positions, UIntPtr Vertices,
             UIntPtr Stride, UIntPtr TargetCount, float Error, IntPtr Locked, UIntPtr LockedCount);
 
-        [TestCase("flat")]
-        [TestCase("hills")]
-        [TestCase("caves")]
-        public void UpdatedNativeSimplifierExactlyMatchesTheReferenceLibrary(string Shape)
+        [TestCase("flat", false)]
+        [TestCase("hills", false)]
+        [TestCase("caves", false)]
+        [TestCase("flat", true)]
+        [TestCase("hills", true)]
+        [TestCase("caves", true)]
+        public void UpdatedNativeSimplifierExactlyMatchesTheReferenceLibrary(string Shape, bool Topology)
         {
             var path = Environment.GetEnvironmentVariable("HEDRA_MESH_BASELINE_NATIVE");
             if (string.IsNullOrEmpty(path)) Assert.Ignore("Provide the original native library for cross-version verification");
@@ -35,9 +38,9 @@ namespace HedraTests.Rendering
                 foreach (var lod in new[] { 1, 2, 4, 8 })
                 {
                     var threshold = lod switch { 1 => .4f, 2 => .2f, 4 => .125f, _ => .075f };
-                    var raw = terrain.RawMesh(allocator, lod);
+                    var raw = Topology ? terrain.RawTopologicalMesh(allocator, lod, false) : terrain.RawMesh(allocator, lod);
                     var mesh = raw.StaticData;
-                    mesh.UniqueVertices();
+                    if (!Topology) mesh.UniqueVertices();
                     var border = new ChunkMeshBorderDetector().ProcessEntireBorder(mesh, Vector3.Zero, new Vector3(128, 0, 128));
                     foreach (var locked in new[] { border, Array.Empty<uint>(), border.Concat(border).Concat(new[] { uint.MaxValue }).ToArray() })
                     {

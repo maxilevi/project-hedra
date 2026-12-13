@@ -54,8 +54,7 @@ namespace Hedra.Engine.Rendering.Core
             this.Hint = Hint;
             Count = Data.Length;
             this.SizeInBytes = SizeInBytes;
-            if (!VBOCache.Exists(Data, SizeInBytes, PointerType, BufferTarget, Hint, out _id))
-                VBOCache.Create(Data, SizeInBytes, PointerType, BufferTarget, Hint, out _id);
+            _id = VBOCache.Acquire(Data, SizeInBytes, PointerType, BufferTarget, Hint);
         }
 
         /// <summary>
@@ -97,10 +96,16 @@ namespace Hedra.Engine.Rendering.Core
 
         public void Update(T[] Data, int Bytes)
         {
-            Count = Data.Length;
+            Update(Data, Data.Length, Bytes);
+        }
+
+        public void Update(T[] Data, int ElementCount, int Bytes)
+        {
+            if ((uint)ElementCount > (uint)Data.Length) throw new ArgumentOutOfRangeException(nameof(ElementCount));
+            Count = ElementCount;
             SizeInBytes = Bytes;
             var originalId = _id;
-            VBOCache.Update(Data, SizeInBytes, PointerType, BufferTarget, Hint, ref _id);
+            VBOCache.Update(Data, ElementCount, SizeInBytes, PointerType, BufferTarget, Hint, ref _id);
             if (_id != originalId) IdChanged?.Invoke();
             VBOUpdatesInLastFrame++;
         }

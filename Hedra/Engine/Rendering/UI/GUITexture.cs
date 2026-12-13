@@ -9,6 +9,7 @@ using System;
 using System.Diagnostics;
 using System.Numerics;
 using Hedra.Engine.IO;
+using Hedra.Engine.Windowing;
 using Hedra.Engine.Management;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Game;
@@ -80,11 +81,7 @@ namespace Hedra.Engine.Rendering.UI
 
         public static Vector2 Adjust(Vector2 Position)
         {
-            var pixelDistance = Mathf.FromNormalizedDeviceCoordinates(Position.X, Position.Y);
-            return Mathf.ToNormalizedDeviceCoordinates(
-                pixelDistance.X / GameSettings.DeviceWidth * GameSettings.SurfaceWidth,
-                pixelDistance.Y / GameSettings.DeviceHeight * GameSettings.SurfaceHeight
-            );
+            return Position * InterfaceViewport.Scale;
         }
 
         private static uint DisposeId(uint DisposeId, bool UseTextureCache)

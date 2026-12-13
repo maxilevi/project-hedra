@@ -1,37 +1,61 @@
 #version 330 core
 
+!include<"Includes/CopyClamp.shader">
+
 in vec2 TexCoords;
 
 layout(location = 0)out vec4 OutColor;
 
 uniform sampler2D SSAOInput;
 uniform sampler2D ColorInput;
-const float weight[5] = float[] (0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-const vec2 direction = vec2(0.0, 1.0);
+uniform bool PresentDirect;
 
-
-void main() {
-
+vec4 compose(vec2 TexCoords) {
     vec2 UVCoords = vec2(TexCoords.x, 1.0-TexCoords.y);
     vec2 texelSize = 1.0 / vec2(textureSize(SSAOInput, 0));
-    float result = 0.0;
-    int size = 2;
-    for (int x = -size; x < size; ++x)
-    {
-        for (int y = -size; y < size; ++y)
-        {
-            vec2 offset = vec2(float(x), float(y)) * texelSize;
-            result += texture(SSAOInput, UVCoords + offset).r;
-        }
-    }
-    float AO = result / float((2.0 * size) * (2.0 * size));
-    /*vec2 texelSize = 1.0 / vec2(textureSize(SSAOInput, 0));
+    // At matching input/output pixel centers, each linear sample averages a
+    // 2x2 block. These four blocks cover the original [-2, 1] box filter.
+    float AO = (
+        texture(SSAOInput, UVCoords + vec2(-1.5, -1.5) * texelSize).r +
+        texture(SSAOInput, UVCoords + vec2(-1.5, 0.5) * texelSize).r +
+        texture(SSAOInput, UVCoords + vec2(0.5, -1.5) * texelSize).r +
+        texture(SSAOInput, UVCoords + vec2(0.5, 0.5) * texelSize).r) * 0.25;
+    return vec4(texture(ColorInput, TexCoords).xyz, 1.0) * vec4(AO, AO, AO, 1.0);
+}
 
-    float AO = texture(SSAOInput, UVCoords).r * weight[0];
-    for (int i = 1; i < 5; ++i)
-    {
-        AO += texture(SSAOInput, UVCoords + direction * texelSize * i).r * weight[i];
-        AO += texture(SSAOInput, UVCoords - direction * texelSize * i).r * weight[i];
-    }*/
-    OutColor = vec4(texture(ColorInput, TexCoords).xyz, 1.0) * vec4(AO, AO, AO, 1.0);
+float decode_unorm8(float value) {
+    uint n = uint(roundEven(clamp(value, 0.0, 1.0) * 255.0));
+    // Emulate the removed RGBA8 texture lookup. A reciprocal multiply rounds
+    // some normalized bytes one float ULP high; these bits correct those bytes.
+    const uint correction[8] = uint[](4278251720u, 4294901760u, 0u, 4294967295u, 0u, 0u, 4294967295u, 2147483647u);
+    float normalized = float(n) * (1.0 / 255.0);
+    return uintBitsToFloat(floatBitsToUint(normalized) - ((correction[n >> 5] >> (n & 31u)) & 1u));
+}
+vec4 storage_value(vec4 value) {
+    return vec4(decode_unorm8(value.r), decode_unorm8(value.g), decode_unorm8(value.b), 1.0);
+}
+
+void main() {
+    if (!PresentDirect) {
+        OutColor = compose(TexCoords);
+        return;
+    }
+    vec2 uv = clamp(TexCoords, vec2(.001), vec2(.999));
+    if (all(equal(uv, TexCoords))) {
+        // Pixel centers fold the GUI copy's vertical flip into composition.
+        OutColor = storage_value(compose(vec2(gl_FragCoord.xy) / vec2(textureSize(ColorInput, 0))));
+    } else {
+        // The GUI clamp interpolated already quantized pixels at the borders.
+        // Reconstruct those pixels before applying the texture filter weights.
+        vec2 size = vec2(textureSize(ColorInput, 0));
+        vec2 cell = floor(uv * size - 0.5);
+        vec2 lo = (cell + 0.5) / size;
+        vec2 hi = (cell + 1.5) / size;
+        CopyQuad q = CopyQuad(
+            storage_value(compose(vec2(lo.x, 1.0 - lo.y))), storage_value(compose(vec2(hi.x, 1.0 - lo.y))),
+            storage_value(compose(vec2(lo.x, 1.0 - hi.y))), storage_value(compose(vec2(hi.x, 1.0 - hi.y))));
+        vec2 weight = roundEven(clamp((uv - lo) / (hi - lo), vec2(0.0), vec2(1.0)) * 256.0) / 256.0;
+        OutColor = roundEven(copy_sample(q, weight) * 4080.0) / 4080.0;
+    }
+    OutColor.a = 0.0;
 }

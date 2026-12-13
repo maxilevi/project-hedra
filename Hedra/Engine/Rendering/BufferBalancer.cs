@@ -44,15 +44,16 @@ namespace Hedra.Engine.Rendering
 
         public void Draw(Dictionary<Vector2, Chunk> ToDraw)
         {
-            Each(B =>
+            for (var i = 0; i < _buffers.Length; i++)
             {
+                var B = _buffers[i];
                 B.Bind();
                 B.BindIndices();
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, B.Counts, DrawElementsType.UnsignedInt, B.Offsets,
                     B.BuildCounts(ToDraw));
                 B.UnbindIndices();
                 B.Unbind();
-            });
+            }
         }
 
         public void DrawShadows(Dictionary<Vector2, Chunk> ShadowDraw, ref IntPtr[] ShadowOffsets,

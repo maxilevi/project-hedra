@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Numerics;
 using Hedra.BiomeSystem;
 using Hedra.Engine;
@@ -45,6 +46,16 @@ namespace Hedra
         public static IWorldObject[] WorldObjects => Provider.WorldObjects;
         public static ReadOnlyCollection<Chunk> Chunks => Provider.Chunks;
         public static ReadOnlyCollection<IEntity> Entities => Provider.Entities;
+
+        internal static ReadOnlySpan<IEntity> CaptureEntities()
+        {
+            var provider = Provider;
+            // Only the built-in provider guarantees an immutable backing array.
+            // Custom providers may wrap a mutable list in ReadOnlyCollection.
+            return provider.GetType() == typeof(WorldProvider)
+                ? ((WorldProvider)provider).CaptureEntities()
+                : provider.Entities.ToArray();
+        }
         public static Dictionary<Vector2, Chunk> DrawingChunks => Provider.DrawingChunks;
         public static Dictionary<Vector2, Chunk> ShadowDrawingChunks => Provider.ShadowDrawingChunks;
         public static FishingZoneHandler FishingZoneHandler => Provider.FishingZoneHandler;

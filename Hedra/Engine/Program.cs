@@ -105,13 +105,17 @@ namespace Hedra.Engine
         private static unsafe void InitializeResolutions()
         {
             var glfw = GlfwProvider.GLFW.Value;
-            var videoModes = glfw.GetVideoModes(glfw.GetPrimaryMonitor(), out var count);
+            // Monitor enumeration precedes window creation, so initialize GLFW explicitly.
+            if (!glfw.Init()) throw new InvalidOperationException("GLFW could not initialize the display.");
+            var primaryMonitor = glfw.GetPrimaryMonitor();
+            if (primaryMonitor == null) throw new InvalidOperationException("No primary display monitor is available.");
+            var mainMonitor = Monitor.GetMainMonitor(null);
+            var videoModes = glfw.GetVideoModes(primaryMonitor, out var count);
             var resolutions = new List<Vector2>();
             for (var i = 0; i < count; ++i) resolutions.Add(new Vector2(videoModes[i].Width, videoModes[i].Height));
 
             resolutions = resolutions.Distinct().ToList();
             Log.WriteLine(resolutions.Select(R => $"{R.X},{R.Y}").Aggregate((S1, S2) => S1 + "  " + S2));
-            var mainMonitor = Monitor.GetMainMonitor(null);
             if (GameSettings.ResolutionIndex == -1)
             {
                 if (mainMonitor.VideoMode.Resolution.HasValue)
@@ -171,7 +175,14 @@ namespace Hedra.Engine
                 profile = ContextProfile.Core;
                 flags = ContextFlags.ForwardCompatible;
             }
-            GameWindow = new Loader.Hedra((int)currentSize.X, (int)currentSize.Y, maxMonitor, 3, 3, profile, flags);
+            // Window dimensions are logical points; the framebuffer may have a different pixel density.
+            var windowWidth = GameSettings.WindowWidth > 0
+                ? Math.Min(GameSettings.WindowWidth, Math.Max(1, maxMonitor.Bounds.Size.X - 80))
+                : Math.Min((int)currentSize.X, (int)(maxMonitor.Bounds.Size.X * .8f));
+            var windowHeight = GameSettings.WindowHeight > 0
+                ? Math.Min(GameSettings.WindowHeight, Math.Max(1, maxMonitor.Bounds.Size.Y - 100))
+                : Math.Min((int)currentSize.Y, (int)(maxMonitor.Bounds.Size.Y * .8f));
+            GameWindow = new Loader.Hedra(windowWidth, windowHeight, maxMonitor, 3, 3, profile, flags);
             GameSettings.DeviceWidth = GameWindow.Window.FramebufferSize.X;
             GameSettings.DeviceHeight = GameWindow.Window.FramebufferSize.Y;
             GameSettings.SurfaceWidth = GameWindow.Width;
@@ -189,19 +200,6 @@ namespace Hedra.Engine
             }
 
             GameSettings.LoadWindowSettings(GameSettings.SettingsPath);
-            // Cocoa fullscreen transitions block the UI thread. The legacy reset
-            // cycles through three transitions despite already applying the settings.
-            if (!OperatingSystem.IsMacOS())
-            {
-                var previousFullscreen = GameSettings.Fullscreen;
-                TaskScheduler.After(1, () =>
-                {
-                    GameSettings.Fullscreen = true;
-                    GameSettings.Fullscreen = false;
-                    GameSettings.Fullscreen = previousFullscreen;
-                });
-            }
-
             Log.WriteLine("Window settings loading was Successful");
             if (!IsDummy || IsDummy && IsServer) GameWindow.Run();
 

@@ -99,6 +99,8 @@ namespace Hedra.Engine.Rendering.Core
         {
         }
 
+        public virtual void ClearColorBuffer(int DrawBuffer, int SourceComponent) { }
+
         public virtual void ColorMask(bool B0, bool B1, bool B2, bool B3)
         {
         }
@@ -174,6 +176,10 @@ namespace Hedra.Engine.Rendering.Core
         }
 
         public virtual void DrawArrays(PrimitiveType Type, int Offset, int Count)
+        {
+        }
+
+        public virtual void DrawArraysInstanced(PrimitiveType Type, int Offset, int Count, int Instances)
         {
         }
 

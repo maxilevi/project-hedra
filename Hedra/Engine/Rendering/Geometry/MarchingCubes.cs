@@ -275,6 +275,15 @@ namespace Hedra.Engine.Rendering
         }
 
 
+        internal static void PolygoniseCollision(ref GridCell Cell, Vector3[] VertexBuffer,
+            NativeVertexData Data, Vector4 Color, CollisionTriangleBatch Batch)
+        {
+            var cubeIndex = InterpolateCellEdges(ref Cell, VertexBuffer);
+            for (var i = 0; TriTable[cubeIndex, i] != -1; i += 3)
+                Batch.Append(Data, VertexBuffer[TriTable[cubeIndex, i]], VertexBuffer[TriTable[cubeIndex, i + 1]],
+                    VertexBuffer[TriTable[cubeIndex, i + 2]], Color);
+        }
+
         private static int InterpolateCellEdges(ref GridCell Cell, Vector3[] VertexBuffer)
         {
             Debug.Assert(VertexBuffer.Length == 12);
@@ -350,23 +359,47 @@ namespace Hedra.Engine.Rendering
 
         public sealed class IndexedCellBuffer : IDisposable
         {
-            internal readonly Vector3[] Positions = new Vector3[12];
-            internal readonly Vector4[] Colors = new Vector4[12];
-            internal readonly Vector3[] Normals = new Vector3[12];
-            internal readonly uint[] Indices = new uint[15];
+            internal readonly Vector3[] Positions;
+            internal readonly Vector4[] Colors;
+            internal readonly Vector3[] Normals;
+            internal readonly uint[] Indices;
+            private readonly bool _batchEmission;
+            private readonly int _vertexCapacity;
+            private readonly int _indexCapacity;
+            private int _pendingVertices;
+            private int _pendingIndices;
+            private bool _disposed;
+            internal int PendingVertices => _pendingVertices;
+            internal int PendingIndices => _pendingIndices;
             private readonly int[] _edgeSlots = new int[12];
+            private int _cornerCurrent;
+            private int _cornerForward;
+            internal readonly bool UsesTopology;
+            private readonly int _planes;
             private readonly int _firstY;
             private readonly int _planeSize;
             private int[] _cachedEdges;
             private int _lastX = -2;
 
-            public IndexedCellBuffer(int FirstY = 0, int LastY = -1)
+            // Topological reuse requires unit chunk-grid cells visited in x/y/z
+            // order. The default mode also supports arbitrary diagnostic cells.
+            public IndexedCellBuffer(int FirstY = 0, int LastY = -1, bool UseTopology = false, bool BatchEmission = false)
             {
+                _batchEmission = BatchEmission;
+                _vertexCapacity = BatchEmission ? 256 : 12;
+                _indexCapacity = BatchEmission ? 1024 : 15;
+                Positions = BatchEmission ? ArrayPool<Vector3>.Shared.Rent(_vertexCapacity) : new Vector3[_vertexCapacity];
+                Colors = BatchEmission ? ArrayPool<Vector4>.Shared.Rent(_vertexCapacity) : new Vector4[_vertexCapacity];
+                Normals = BatchEmission ? ArrayPool<Vector3>.Shared.Rent(_vertexCapacity) : new Vector3[_vertexCapacity];
+                Indices = BatchEmission ? ArrayPool<uint>.Shared.Rent(_indexCapacity) : new uint[_indexCapacity];
+                if (BatchEmission) Array.Clear(Normals, 0, _vertexCapacity);
                 if (LastY < FirstY) return;
+                UsesTopology = UseTopology;
+                _planes = UseTopology ? 7 : 6;
                 _firstY = FirstY;
                 _planeSize = (LastY - FirstY + 2) * (Chunk.BoundsZ + 1);
-                _cachedEdges = ArrayPool<int>.Shared.Rent(6 * _planeSize);
-                Array.Clear(_cachedEdges, 0, 6 * _planeSize);
+                _cachedEdges = ArrayPool<int>.Shared.Rent(_planes * _planeSize);
+                Array.Clear(_cachedEdges, 0, _planes * _planeSize);
             }
 
             public void PrepareCell(int X, int Y, int Z)
@@ -379,7 +412,14 @@ namespace Hedra.Engine.Rendering
                 {
                     // X and Z edges only repeat within this x layer. Vertical
                     // edges also repeat in the next layer, so retain that plane.
-                    if (X != _lastX + 1) Array.Clear(_cachedEdges, 0, 6 * _planeSize);
+                    if (X != _lastX + 1) Array.Clear(_cachedEdges, 0, _planes * _planeSize);
+                    else if (UsesTopology)
+                    {
+                        Array.Clear(_cachedEdges, 0, _planeSize);
+                        Array.Clear(_cachedEdges, (1 + forward) * _planeSize, _planeSize);
+                        Array.Clear(_cachedEdges, (3 + forward) * _planeSize, _planeSize);
+                        Array.Clear(_cachedEdges, (5 + forward) * _planeSize, _planeSize);
+                    }
                     else
                     {
                         Array.Clear(_cachedEdges, 0, 4 * _planeSize);
@@ -388,6 +428,27 @@ namespace Hedra.Engine.Rendering
                     _lastX = X;
                 }
                 var row = (Y - _firstY) * width + Z;
+                if (UsesTopology)
+                {
+                    // Identify the physical grid edge, independent of which cell
+                    // or interpolation direction visits it. Corner intersections
+                    // are shared across all incident edges too.
+                    _edgeSlots[0] = row;
+                    _edgeSlots[4] = row + width;
+                    _edgeSlots[2] = row + 1;
+                    _edgeSlots[6] = row + width + 1;
+                    _edgeSlots[1] = row + (1 + forward) * _planeSize;
+                    _edgeSlots[5] = row + width + (1 + forward) * _planeSize;
+                    _edgeSlots[3] = row + (1 + current) * _planeSize;
+                    _edgeSlots[7] = row + width + (1 + current) * _planeSize;
+                    _edgeSlots[8] = row + (3 + current) * _planeSize;
+                    _edgeSlots[11] = row + 1 + (3 + current) * _planeSize;
+                    _edgeSlots[9] = row + (3 + forward) * _planeSize;
+                    _edgeSlots[10] = row + 1 + (3 + forward) * _planeSize;
+                    _cornerCurrent = row + (5 + current) * _planeSize;
+                    _cornerForward = row + (5 + forward) * _planeSize;
+                    return;
+                }
                 // Opposite interpolation directions remain separate: reversing
                 // an edge can change the last bits of its floating-point result.
                 _edgeSlots[0] = row;
@@ -413,11 +474,61 @@ namespace Hedra.Engine.Rendering
                 if (_cachedEdges != null) _cachedEdges[_edgeSlots[Edge]] = Index + 1;
             }
 
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            internal int CornerSlot(Vector3 Position, ref GridCell Cell, int Edge)
+            {
+                var a = CornerIndexA[Edge];
+                var b = CornerIndexB[Edge];
+                var corner = Position == Cell.P[a] ? a : Position == Cell.P[b] ? b : -1;
+                if (corner < 0) return -1;
+                // Most intersections lie inside an edge. Compute the corner slot
+                // only when needed instead of writing eight slots for every cell.
+                var side = corner & 3;
+                return (side == 1 || side == 2 ? _cornerForward : _cornerCurrent)
+                    + (corner >= 4 ? Chunk.BoundsZ + 1 : 0) + (side >= 2 ? 1 : 0);
+            }
+
+            internal int CornerIndex(int Slot) => Slot < 0 ? -1 : _cachedEdges[Slot] - 1;
+            internal void CacheCorner(int Slot, int Index) { if (Slot >= 0) _cachedEdges[Slot] = Index + 1; }
+
+            internal void PrepareEmission(NativeVertexData Data)
+            {
+                if (_pendingVertices + 12 > _vertexCapacity || _pendingIndices + 15 > _indexCapacity) Flush(Data);
+            }
+
+            internal void CompleteEmission(NativeVertexData Data, int Vertices, int Indices)
+            {
+                _pendingVertices += Vertices;
+                _pendingIndices += Indices;
+                if (!_batchEmission) Flush(Data);
+            }
+
+            // Batched callers must flush before consuming the output or disposing.
+            public void Flush(NativeVertexData Data)
+            {
+                if (_pendingVertices == 0 && _pendingIndices == 0) return;
+                // Managed staging arrays remain valid if any native append moves
+                // the arena. Each append resolves its destination after growth.
+                Data.Vertices.AddRange(Positions, _pendingVertices);
+                Data.Colors.AddRange(Colors, _pendingVertices);
+                Data.Normals.AddRange(Normals, _pendingVertices);
+                Data.Indices.AddRange(Indices, _pendingIndices);
+                _pendingVertices = _pendingIndices = 0;
+            }
+
             public void Dispose()
             {
-                if (_cachedEdges == null) return;
-                ArrayPool<int>.Shared.Return(_cachedEdges);
+                if (_disposed) return;
+                _disposed = true;
+                if (_cachedEdges != null) ArrayPool<int>.Shared.Return(_cachedEdges);
                 _cachedEdges = null;
+                if (_batchEmission)
+                {
+                    ArrayPool<Vector3>.Shared.Return(Positions);
+                    ArrayPool<Vector4>.Shared.Return(Colors);
+                    ArrayPool<Vector3>.Shared.Return(Normals);
+                    ArrayPool<uint>.Shared.Return(Indices);
+                }
             }
         }
 
@@ -428,20 +539,28 @@ namespace Hedra.Engine.Rendering
             // Water clipping needs every triangle position before emission. Terrain
             // can defer interpolation until an edge misses the rolling cache.
             var cubeIndex = IsWater ? InterpolateCellEdges(ref Cell, VertexBuffer) : ClassifyCell(ref Cell);
+            Buffer.PrepareEmission(Data);
+            var vertexStart = Buffer.PendingVertices;
+            var indexStart = Buffer.PendingIndices;
+            var vertexBase = Data.Vertices.Count + vertexStart;
             var vertexCount = 0;
             var indexCount = 0;
             // A cell references each intersected edge up to five times. Weld it only on
-            // first use, in triangle order, to preserve vertex IDs and first colors.
+            // first use, in triangle order, keeping the first referenced colors.
             Span<int> edgeIndices = stackalloc int[12];
             edgeIndices.Fill(-1);
-            for (var i = 0; TriTable[cubeIndex, i] != -1; i += 3)
+            var triangles = PackedTriTable[cubeIndex];
+            while ((triangles & 15) != 15)
             {
-                if (IsWater && ShouldClip(VertexBuffer[TriTable[cubeIndex, i]],
-                        VertexBuffer[TriTable[cubeIndex, i + 1]], VertexBuffer[TriTable[cubeIndex, i + 2]],
+                var triangle = triangles;
+                triangles >>= 12;
+                if (IsWater && ShouldClip(VertexBuffer[(int)(triangle & 15)],
+                        VertexBuffer[(int)((triangle >> 4) & 15)], VertexBuffer[(int)((triangle >> 8) & 15)],
                         IsRiverConstant)) continue;
                 for (var corner = 0; corner < 3; corner++)
                 {
-                    var edge = TriTable[cubeIndex, i + corner];
+                    var edge = (int)(triangle & 15);
+                    triangle >>= 4;
                     var index = edgeIndices[edge];
                     if (index == -1)
                     {
@@ -449,27 +568,37 @@ namespace Hedra.Engine.Rendering
                         if (index == -1)
                         {
                             var position = IsWater ? VertexBuffer[edge] : InterpolateEdge(ref Cell, edge);
-                            ref var mapped = ref CollectionsMarshal.GetValueRefOrAddDefault(VertexMap, position, out var exists);
-                            if (!exists)
+                            if (Buffer.UsesTopology)
                             {
-                                mapped = Data.Vertices.Count + vertexCount;
-                                Buffer.Positions[vertexCount] = position;
-                                Buffer.Colors[vertexCount++] = Color;
+                                var cornerSlot = Buffer.CornerSlot(position, ref Cell, edge);
+                                index = Buffer.CornerIndex(cornerSlot);
+                                if (index == -1)
+                                {
+                                    index = vertexBase + vertexCount;
+                                    Buffer.Positions[vertexStart + vertexCount] = position;
+                                    Buffer.Colors[vertexStart + vertexCount++] = Color;
+                                    Buffer.CacheCorner(cornerSlot, index);
+                                }
                             }
-                            index = mapped;
+                            else
+                            {
+                                ref var mapped = ref CollectionsMarshal.GetValueRefOrAddDefault(VertexMap, position, out var exists);
+                                if (!exists)
+                                {
+                                    mapped = vertexBase + vertexCount;
+                                    Buffer.Positions[vertexStart + vertexCount] = position;
+                                    Buffer.Colors[vertexStart + vertexCount++] = Color;
+                                }
+                                index = mapped;
+                            }
                             Buffer.CacheIndex(edge, index);
                         }
                         edgeIndices[edge] = index;
                     }
-                    Buffer.Indices[indexCount++] = (uint)index;
+                    Buffer.Indices[indexStart + indexCount++] = (uint)index;
                 }
             }
-            // Copy each attribute once per cell, resolving movable arena pointers
-            // after every capacity growth instead of once per triangle corner.
-            Data.Vertices.AddRange(Buffer.Positions, vertexCount);
-            Data.Colors.AddRange(Buffer.Colors, vertexCount);
-            Data.Normals.AddRange(Buffer.Normals, vertexCount);
-            Data.Indices.AddRange(Buffer.Indices, indexCount);
+            Buffer.CompleteEmission(Data, vertexCount, indexCount);
         }
 
         private static Vector3 VertexInterp(Vector3 v1, Vector3 v2, float valp1, float valp2)
@@ -849,6 +978,23 @@ namespace Hedra.Engine.Rendering
             { 0, 3, 8, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 },
             { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }
         };
+
+        private static readonly ulong[] PackedTriTable = PackTriTable();
+
+        private static ulong[] PackTriTable()
+        {
+            // Fifteen edge IDs fit in sixty bits; F terminates each row. Keep
+            // the original table as the oracle for legacy/collision emission.
+            var packed = new ulong[256];
+            for (var row = 0; row < packed.Length; row++)
+            {
+                var value = ulong.MaxValue;
+                for (var i = 0; TriTable[row, i] != -1; i++)
+                    value = (value & ~(15UL << (i * 4))) | ((ulong)TriTable[row, i] << (i * 4));
+                packed[row] = value;
+            }
+            return packed;
+        }
 
         private static readonly byte[] TriangulationTable = new byte[]
         { 

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using Hedra.Core;
 using Hedra.Engine.Management;
@@ -73,7 +72,7 @@ namespace Hedra.Engine.Player
 
         public static void UpdateEntities()
         {
-            var entities = World.Entities.ToArray();
+            var entities = World.CaptureEntities();
             for (var i = entities.Length - 1; i > -1; i--)
             {
                 if (entities[i] == GameManager.Player) continue;

@@ -12,7 +12,10 @@ namespace HedraTests.CodePolicy
         
         protected BaseCodePolicy()
         {
-            SolutionDirectory = Directory.GetParent(TestContext.CurrentContext.TestDirectory).Parent.Parent.Parent.FullName;
+            var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+            while (directory != null && !File.Exists(Path.Combine(directory.FullName, "Hedra", "Hedra.csproj")))
+                directory = directory.Parent;
+            SolutionDirectory = directory?.FullName ?? throw new DirectoryNotFoundException("Repository source root not found");
         }
         
         protected int LineFromIndex(string Contents, int Index)

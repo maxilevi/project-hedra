@@ -152,7 +152,7 @@ namespace Hedra.Engine.Rendering.UI
         {
             if (Enabled && Click != null && (E.Button == MouseButton.Left || E.Button == MouseButton.Right))
             {
-                var coords = Mathf.ToNormalizedDeviceCoordinates(
+                var coords = InterfaceViewport.ToInterface(
                     new Vector2(E.Position.X, E.Position.Y),
                     new Vector2(GameSettings.SurfaceWidth, GameSettings.SurfaceHeight)
                 );
@@ -172,7 +172,7 @@ namespace Hedra.Engine.Rendering.UI
         {
             if (Enabled && CanClick)
             {
-                var coords = Mathf.ToNormalizedDeviceCoordinates(
+                var coords = InterfaceViewport.ToInterface(
                     new Vector2(E.Position.X, E.Position.Y),
                     new Vector2(GameSettings.SurfaceWidth, GameSettings.SurfaceHeight)
                 );

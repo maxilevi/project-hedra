@@ -21,15 +21,14 @@ namespace Hedra.Engine.Rendering.Frustum
         };
 
         private readonly Vector3[] _corners;
-        private readonly Vector3[] _cubeCachePoints;
         private readonly Plane[] _planes;
+        private PackedSupportPoints _support;
         private Matrix4x4 _modelView;
 
         private Matrix4x4 _projection;
 
         public BoundingFrustum()
         {
-            _cubeCachePoints = new Vector3[8];
             _corners = new Vector3[8];
             _planes = new[]
             {
@@ -51,15 +50,21 @@ namespace Hedra.Engine.Rendering.Frustum
 
         public bool Contains(ref Vector3 Min, ref Vector3 Max)
         {
-            _cubeCachePoints[0] = Min;
-            _cubeCachePoints[1] = new Vector3(Max.X, Min.Y, Max.Z);
-            _cubeCachePoints[2] = new Vector3(Max.X, Min.Y, Min.Z);
-            _cubeCachePoints[3] = new Vector3(Min.X, Min.Y, Max.Z);
-            _cubeCachePoints[4] = new Vector3(Min.X, Max.Y, Min.Z);
-            _cubeCachePoints[5] = new Vector3(Min.X, Max.Y, Max.Z);
-            _cubeCachePoints[6] = new Vector3(Max.X, Max.Y, Min.Z);
-            _cubeCachePoints[7] = Max;
-            return FrustumGJK.Collides(_corners, _cubeCachePoints);
+            if (Vector.IsHardwareAccelerated)
+            {
+                var box = new PackedBoxSupport(Min, Max);
+                return FrustumGJK.Collides(in _support, in box);
+            }
+            Span<Vector3> points = stackalloc Vector3[8];
+            points[0] = Min;
+            points[1] = new Vector3(Max.X, Min.Y, Max.Z);
+            points[2] = new Vector3(Max.X, Min.Y, Min.Z);
+            points[3] = new Vector3(Min.X, Min.Y, Max.Z);
+            points[4] = new Vector3(Min.X, Max.Y, Min.Z);
+            points[5] = new Vector3(Min.X, Max.Y, Max.Z);
+            points[6] = new Vector3(Max.X, Max.Y, Min.Z);
+            points[7] = Max;
+            return FrustumGJK.Collides(_corners, points);
         }
 
         public void SetMatrices(Matrix4x4 Projection, Matrix4x4 ModelView)
@@ -67,6 +72,7 @@ namespace Hedra.Engine.Rendering.Frustum
             _projection = Projection;
             _modelView = ModelView;
             CreateCorners();
+            _support = new PackedSupportPoints(_corners);
             CreatePlanes();
         }
 
@@ -95,30 +101,6 @@ namespace Hedra.Engine.Rendering.Frustum
                 _planes[i].Normal *= invMagnitude;
                 _planes[i].Distance *= invMagnitude;
             }
-        }
-
-        private bool Intersects(ref Vector3 Min, ref Vector3 Max)
-        {
-            for (var i = 0; i < _planes.Length; ++i)
-            {
-                var output = 0;
-                for (var k = 0; k < _cubeCachePoints.Length; ++k)
-                    output += Vector3.Dot(_planes[i].Normal, _cubeCachePoints[k]) < 0 ? 1 : 0;
-                if (output == 8) return false;
-            }
-
-            return true;
-        }
-
-        private float Classify(ref Vector3 Min, ref Vector3 Max, Plane Plane)
-        {
-            var size = (Max - Min) * .5f;
-            var r = Math.Abs(size.X * Plane.Normal.X) + Math.Abs(size.Y * Plane.Normal.Y) +
-                    Math.Abs(size.Z * Plane.Normal.Z);
-            var d = Vector3.Dot(Plane.Normal, Min + size) + Plane.Distance;
-            if (Math.Abs(d) < r) return 0f;
-            if (d < 0f) return d + r;
-            return d - r;
         }
 
         private void CreateCorners()

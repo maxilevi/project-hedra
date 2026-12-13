@@ -134,7 +134,7 @@ namespace Hedra.Engine.Player
         {
             base.Draw();
             Map.Draw();
-            var entities = World.Entities.ToArray();
+            var entities = World.CaptureEntities();
             for (var i = entities.Length - 1; i > -1; i--)
                 if (!(entities[i] is LocalPlayer) &&
                     (entities[i].Position.Xz() - Position.Xz()).LengthSquared() < 64 * 64 ||

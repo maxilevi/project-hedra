@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using Hedra.Framework;
 using NUnit.Framework;
@@ -8,6 +9,37 @@ namespace HedraTests.Core
 {
     public class NativeBufferGrowthTest
     {
+        [Test]
+        public void BulkFillPreservesBitsAndNeighborsAcrossRelocation()
+        {
+            using var allocator = new ResizableHeapAllocator(65536, 128);
+            using var list = new NativeList<float>(allocator);
+            var neighbor = new NativeArray<int>(allocator, 64);
+            neighbor[0] = 73;
+            neighbor[63] = 117;
+            foreach (var value in new[] { .01f, BitConverter.Int32BitsToSingle(unchecked((int)0x80000000)),
+                BitConverter.Int32BitsToSingle(unchecked((int)0x7fc01234)) })
+            {
+                list.Set(value, 4096);
+                Assert.AreEqual(4096, list.Count);
+                for (var i = 0; i < list.Count; i++)
+                    Assert.AreEqual(BitConverter.SingleToInt32Bits(value), BitConverter.SingleToInt32Bits(list[i]));
+                Assert.AreEqual(73, neighbor[0]);
+                Assert.AreEqual(117, neighbor[63]);
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(() => list.Set(0, -1));
+            Assert.AreEqual(4096, list.Count);
+            list.Set(0, 0);
+            Assert.AreEqual(0, list.Count);
+            list.Add(2);
+            Assert.AreEqual(2, list[0]);
+            using var vectors = new NativeList<Vector3>(allocator);
+            var vector = new Vector3(1, -2, 3);
+            vectors.Set(vector, 256);
+            CollectionAssert.AreEqual(Enumerable.Repeat(vector, 256), vectors);
+            neighbor.Dispose();
+        }
+
         [Test]
         public void InPlaceGrowthExpandsThePhysicalHeapBeforePublishingTheNewLength()
         {

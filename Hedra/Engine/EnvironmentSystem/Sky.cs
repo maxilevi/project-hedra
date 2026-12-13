@@ -5,6 +5,7 @@
  *
  */
 
+using System;
 using System.Numerics;
 using Hedra.Engine.Management;
 using Hedra.Engine.Rendering.Core;
@@ -18,12 +19,15 @@ namespace Hedra.Engine.EnvironmentSystem
     /// <summary>
     ///     Description of Skydome.
     /// </summary>
-    public sealed class Sky
+    public sealed class Sky : IDisposable
     {
         private static readonly Shader SkyGradientShader;
         private readonly VBO<Vector3> _gradientDome;
         private readonly SkyOverlay _starsDome;
         private readonly SkyOverlay _sunDome;
+        private SkyComposite _composite;
+        private bool _disposed;
+        public bool UseComposite { get; set; } = true;
 
         static Sky()
         {
@@ -50,6 +54,7 @@ namespace Hedra.Engine.EnvironmentSystem
                 null,
                 null
             });
+            SkyResources.Register(this);
         }
 
         public bool Enabled { get; set; } = true;
@@ -59,6 +64,22 @@ namespace Hedra.Engine.EnvironmentSystem
         public void Draw()
         {
             if (!Enabled) return;
+            Draw(GameManager.Player.View.Pitch, SkyManager.LastDayFactor, SkyManager.StackedDaytimeModifier);
+        }
+
+        internal void Draw(float Pitch, float DayFactor, float DaytimeModifier)
+        {
+            if (!Enabled) return;
+            var height = GameSettings.RenderHeight * (1 - Pitch * .25f);
+            if (UseComposite && SkyComposite.CanDraw(TopColor, BotColor, height, DayFactor, DaytimeModifier))
+            {
+                _starsDome.ColorMultiplier = Vector4.One * (1 - DayFactor) * 2f;
+                _sunDome.TransformationMatrix = Matrix4x4.CreateRotationX(Mathf.Radian * (1 - DaytimeModifier) * 180f);
+                _sunDome.ColorMultiplier = Vector4.One * DayFactor * 2f;
+                if (_composite == null) _composite = new SkyComposite();
+                _composite.Draw(_starsDome, _sunDome, TopColor, BotColor, height);
+                return;
+            }
 
             Renderer.Disable(EnableCap.DepthTest);
             Renderer.Disable(EnableCap.Blend);
@@ -66,20 +87,29 @@ namespace Hedra.Engine.EnvironmentSystem
             SkyGradientShader.Bind();
             SkyGradientShader["topColor"] = TopColor;
             SkyGradientShader["botColor"] = BotColor;
-            SkyGradientShader["height"] = GameSettings.Height * (1 - GameManager.Player.View.Pitch * .25f);
+            SkyGradientShader["height"] = height;
 
             DrawManager.UIRenderer.DrawQuad();
 
-            _starsDome.ColorMultiplier = Vector4.One * (1 - SkyManager.LastDayFactor) * 2f;
+            _starsDome.ColorMultiplier = Vector4.One * (1 - DayFactor) * 2f;
             _starsDome.Draw();
             _sunDome.TransformationMatrix =
-                Matrix4x4.CreateRotationX(Mathf.Radian * (1 - SkyManager.StackedDaytimeModifier) * 180f);
-            _sunDome.ColorMultiplier = Vector4.One * SkyManager.LastDayFactor * 2f;
+                Matrix4x4.CreateRotationX(Mathf.Radian * (1 - DaytimeModifier) * 180f);
+            _sunDome.ColorMultiplier = Vector4.One * DayFactor * 2f;
             _sunDome.Draw();
 
             SkyGradientShader.Unbind();
             Renderer.Enable(EnableCap.DepthTest);
             Renderer.Enable(EnableCap.CullFace);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _composite?.Dispose();
+            _starsDome.Dispose(); _sunDome.Dispose();
+            SkyResources.Unregister(this);
         }
     }
 }

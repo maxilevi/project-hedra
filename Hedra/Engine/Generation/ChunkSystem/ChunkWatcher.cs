@@ -1,6 +1,8 @@
 using System;
+using System.Numerics;
 using System.Threading.Tasks;
 using Hedra.Engine.Management;
+using Hedra.Engine.Player;
 using Hedra.Game;
 using Hedra.Numerics;
 
@@ -34,14 +36,43 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public void Update()
         {
+            var context = new UpdateContext();
+            Update(ref context);
+        }
+
+        // One coherent chunk-space player position per watcher pass. Position
+        // reads cross the native physics bridge; do not repeat them per chunk.
+        internal struct UpdateContext
+        {
+            private IPlayer _player;
+            private IWorldProvider _world;
+            private Vector2 _offset;
+
+            internal Vector2 OffsetFor(IPlayer Player)
+            {
+                if (!ReferenceEquals(Player, _player) || !ReferenceEquals(World.Provider, _world))
+                {
+                    var position = Player.Position;
+                    _world = World.Provider;
+                    _offset = _world.ToChunkSpace(position);
+                    _player = Player;
+                }
+                return _offset;
+            }
+        }
+
+        internal void Update(ref UpdateContext Context)
+        {
             if (_wasKilled) _object = null;
-            if (GameManager.Player == null) return;
+            var player = GameManager.Player;
+            if (player == null) return;
             IsHealthy = (_object?.BuildedWithStructures ?? false) && !Disposed;
             if (_object?.Disposed ?? true) Dispose();
             if (_object == null || Disposed) return;
 
-            ManageLod();
-            var result = ManageState();
+            var distance = (_object.Position.Xz() - Context.OffsetFor(player)).LengthSquared();
+            ManageLod(distance);
+            var result = ManageState(distance);
             if (!result) return;
             if (WasChunkGenerated(_object) && ShouldWeRebuildChunk(_object))
             {
@@ -55,7 +86,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             }
         }
 
-        private bool ManageState()
+        private bool ManageState(float DistanceSquared)
         {
             if (_object == null) return false;
             if (_object.Disposed)
@@ -64,9 +95,8 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 return false;
             }
 
-            var offset = World.ToChunkSpace(GameManager.Player.Position);
             var radius = GameSettings.ChunkLoaderRadius * .5f * Chunk.Width;
-            if ((_object.Position.Xz() - offset).LengthSquared() > radius * radius)
+            if (DistanceSquared > radius * radius)
             {
                 Kill();
                 return false;
@@ -82,9 +112,8 @@ namespace Hedra.Engine.Generation.ChunkSystem
             return true;
         }
 
-        private void ManageLod()
+        private void ManageLod(float cameraDist)
         {
-            var cameraDist = (_object.Position.Xz() - World.ToChunkSpace(GameManager.Player.Position)).LengthSquared();
             var newLod = -1;
             if (cameraDist <= GeneralSettings.Lod1DistanceSquared)
                 newLod = 1;

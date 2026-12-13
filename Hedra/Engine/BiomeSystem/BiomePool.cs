@@ -7,7 +7,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using Hedra.BiomeSystem;
 using Hedra.Engine.BiomeSystem.GhostTown;
@@ -34,11 +33,10 @@ namespace Hedra.Engine.BiomeSystem
         public const float RiverFloorLevel = RiverWaterLevel - BaseBiomeGenerationDesign.RiverDepth;
         public const int MaxRegionsPerBiome = 8;
         public const float RiverSeaFloorMin = RiverFloorLevel - BaseBiomeGenerationDesign.RiverDepth - 2 - 100;
-        private readonly RandomDistribution _biomeDistribution;
         private readonly Dictionary<int, Region> _regionCache;
-        private readonly RandomDistribution _regionDistribution;
 
         private readonly Voronoi _voronoi;
+        private VoronoiQuery _voronoiQuery;
         private BiomeDesign[] _biomeDesigns;
         private Dictionary<WorldType, BiomeDesign[]> _designsMap;
         private Dictionary<WorldType, Type> _generatorMap;
@@ -47,8 +45,6 @@ namespace Hedra.Engine.BiomeSystem
         {
             this.Type = Type;
             _regionCache = new Dictionary<int, Region>();
-            _regionDistribution = new RandomDistribution(true);
-            _biomeDistribution = new RandomDistribution(true);
             _voronoi = new Voronoi();
             BuildMappings();
         }
@@ -62,20 +58,20 @@ namespace Hedra.Engine.BiomeSystem
         {
             lock (_regionCache)
             {
-                var voronoiHeight = VoronoiFormula(Position.Xz().ToVector3());
+                var wSeed = World.Seed * 0.0001f;
+                var query = _voronoiQuery ??= new VoronoiQuery(_voronoi);
+                var voronoiHeight = (float)query.GetValue(Position.X * .0001f + wSeed,
+                    Position.Z * .0001f + wSeed) * 100f;
 
-                _regionDistribution.Seed = (int)voronoiHeight;
-                var regionIndex = _regionDistribution.Next(0, MaxRegionsPerBiome);
-
-                _biomeDistribution.Seed = (int)voronoiHeight + 421;
-                var biomeIndex = _biomeDistribution.Next(0, _biomeDesigns.Length);
+                var regionIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight, MaxRegionsPerBiome);
+                var biomeIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight + 421, _biomeDesigns.Length);
 
                 if ((Position - World.SpawnPoint).Xz().LengthFast() < 5000) biomeIndex = 0;
 
                 var index = (regionIndex * 100 / 13 + biomeIndex * 100 / 11) * 100;
 
-                if (_regionCache.ContainsKey(index))
-                    return _regionCache[index];
+                if (_regionCache.TryGetValue(index, out var cached))
+                    return cached;
 
                 var regionColors = new RegionColor(World.Seed + regionIndex + biomeIndex,
                     _biomeDesigns[biomeIndex].ColorDesign);
@@ -110,31 +106,16 @@ namespace Hedra.Engine.BiomeSystem
 
         public RegionColor GetAverageRegionColor(Vector3 Offset)
         {
-            var regionList = new List<RegionColor>
-            {
-                GetRegion(Offset).Colors
-            };
-            for (var x = -1; x < 1 + 1; x++)
-            {
-                if (x == 0) continue;
-                var offset = new Vector2(Offset.X + Chunk.BlockSize * x * 4f, Offset.Z + Chunk.BlockSize * 0 * 4f);
-                var region = GetRegion(offset.ToVector3());
-
-                regionList.Add(region.Colors);
-            }
-
-            for (var z = -1; z < 1 + 1; z++)
-            {
-                if (z == 0) continue;
-                var offset = new Vector2(Offset.X + Chunk.BlockSize * 0 * 4f, Offset.Z + Chunk.BlockSize * z * 4f);
-                var region = GetRegion(offset.ToVector3());
-
-                regionList.Add(region.Colors);
-            }
-
-            var firstReg = regionList.FirstOrDefault();
-            if (regionList.All(Reg => Reg == firstReg)) return firstReg;
-            return RegionColor.Interpolate(regionList.ToArray());
+            var center = GetRegion(Offset).Colors;
+            var origin = new Vector2(Offset.X, Offset.Z);
+            var west = GetOffsetRegion(origin, -1, 0, 4f).Colors;
+            var east = GetOffsetRegion(origin, 1, 0, 4f).Colors;
+            var north = GetOffsetRegion(origin, 0, -1, 4f).Colors;
+            var south = GetOffsetRegion(origin, 0, 1, 4f).Colors;
+            // Preserve every lookup and its order. Only allocate interpolation
+            // inputs when distinct regions actually need blending.
+            if (center == west && center == east && center == north && center == south) return center;
+            return RegionColor.Interpolate(center, west, east, north, south);
         }
 
         public Region GetPredominantBiome(Chunk Chunk)
@@ -153,31 +134,21 @@ namespace Hedra.Engine.BiomeSystem
 
         public Region GetAverageRegion(Vector3 Offset, float Spacing)
         {
-            var regionList = new List<Region>();
-            for (var x = -1; x < 1 + 1; x++)
-            {
-                if (x == 0) continue;
-                var offset = new Vector2(Offset.X + Chunk.BlockSize * x * Spacing,
-                    Offset.Y + Chunk.BlockSize * 0 * Spacing);
-                var region = GetRegion(offset.ToVector3());
+            // Retain this API's existing X/Y sampling plane.
+            var origin = new Vector2(Offset.X, Offset.Y);
+            var west = GetOffsetRegion(origin, -1, 0, Spacing);
+            var east = GetOffsetRegion(origin, 1, 0, Spacing);
+            var north = GetOffsetRegion(origin, 0, -1, Spacing);
+            var south = GetOffsetRegion(origin, 0, 1, Spacing);
+            if (west == east && west == north && west == south) return west;
+            return Region.Interpolate(west, east, north, south);
+        }
 
-                regionList.Add(region);
-            }
-
-            for (var z = -1; z < 1 + 1; z++)
-            {
-                if (z == 0) continue;
-                var offset = new Vector2(Offset.X + Chunk.BlockSize * 0 * Spacing,
-                    Offset.Y + Chunk.BlockSize * z * Spacing);
-                var region = GetRegion(offset.ToVector3());
-
-                regionList.Add(region);
-            }
-
-            var firstReg = regionList.FirstOrDefault();
-            if (regionList.All(Reg => Reg == firstReg)) return firstReg;
-
-            return Region.Interpolate(regionList.ToArray());
+        private Region GetOffsetRegion(Vector2 Origin, int X, int Z, float Spacing)
+        {
+            var offset = new Vector2(Origin.X + Chunk.BlockSize * X * Spacing,
+                Origin.Y + Chunk.BlockSize * Z * Spacing);
+            return GetRegion(offset.ToVector3());
         }
 
         public float VoronoiFormula(Vector3 Offset)

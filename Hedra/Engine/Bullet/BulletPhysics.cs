@@ -34,16 +34,18 @@ namespace Hedra.Engine.Bullet
         private static object _sensorsLock;
         private static List<RigidBody> _sensors;
         private static Dictionary<Vector2, RigidBody[]> _chunkBodies;
+        private static Dictionary<Vector2, object> _pendingChunkBuilds;
         private static DiscreteDynamicsWorld _dynamicsWorld;
         private static CollisionDispatcher _dispatcher;
+        private static BulletContactReader _contactReader;
         private static DbvtBroadphase _broadphase;
         private static List<RigidBody> _bodies;
         private static HashSet<Vector2> _activeChunks;
         private static HashSet<Vector2> _lastActiveChunks;
         private static List<RigidBody> _dynamicBodies;
         private static Dictionary<Vector2, List<RigidBody>> _staticBodies;
-        private static HashSet<Pair<CollisionObject, CollisionObject>> _currentPairs;
-        private static HashSet<Pair<CollisionObject, CollisionObject>> _pairsLastUpdate;
+        private static HashSet<CollisionPair> _currentPairs;
+        private static HashSet<CollisionPair> _pairsLastUpdate;
         public static int UsedBytes { get; set; }
         public static int ObjectsInSimulation { get; private set; }
 
@@ -71,12 +73,13 @@ namespace Hedra.Engine.Bullet
             _dynamicBodiesLock = new object();
             _staticBodiesLock = new object();
             _activeChunks = new HashSet<Vector2>();
-            _currentPairs = new HashSet<Pair<CollisionObject, CollisionObject>>();
-            _pairsLastUpdate = new HashSet<Pair<CollisionObject, CollisionObject>>();
+            _currentPairs = new HashSet<CollisionPair>();
+            _pairsLastUpdate = new HashSet<CollisionPair>();
             _lastActiveChunks = new HashSet<Vector2>();
             lock (_chunkLock)
             {
                 _chunkBodies = new Dictionary<Vector2, RigidBody[]>();
+                _pendingChunkBuilds = new Dictionary<Vector2, object>();
             }
 
             lock (_bodyLock)
@@ -101,6 +104,7 @@ namespace Hedra.Engine.Bullet
 
             var configuration = new DefaultCollisionConfiguration();
             _dispatcher = new CollisionDispatcher(configuration);
+            _contactReader = new BulletContactReader(_dispatcher);
             _broadphase = new DbvtBroadphase();
             var solver = new SequentialImpulseConstraintSolver();
             _dynamicsWorld = new DiscreteDynamicsWorld(_dispatcher, _broadphase, solver, configuration)
@@ -466,13 +470,21 @@ namespace Hedra.Engine.Bullet
 
         public static void AddChunk(Vector2 Offset, NativeVertexData Mesh, CollisionShape[] Shapes, Vector2[] Offsets)
         {
+            var ticket = new object();
             lock (_bulletLock)
             {
                 if (Mesh.IsEmpty || Mesh.Indices.Count == 0)
                     throw new ArgumentOutOfRangeException("Cannot add an empty mesh");
-                var bodies = new List<Pair<RigidBody, PhysicsObjectInformation>>
-                {
-                    new Pair<RigidBody, PhysicsObjectInformation>(CreateTerrainRigidbody(Offset, Mesh),
+                _pendingChunkBuilds[Offset] = ticket;
+            }
+
+            var bodies = new List<Pair<RigidBody, PhysicsObjectInformation>>();
+            var handedOff = false;
+            try
+            {
+                // These bodies/meshes are private until publication. Building their
+                // BVHs must not block world stepping and ray queries, or other builds.
+                bodies.Add(new Pair<RigidBody, PhysicsObjectInformation>(CreateTerrainRigidbody(Offset, Mesh),
                         new PhysicsObjectInformation
                         {
                             Group = TerrainFilter,
@@ -480,8 +492,7 @@ namespace Hedra.Engine.Bullet
                             Name = $"Terrain ({Offset.X}, {Offset.Y})",
                             StaticOffsets = new[] { Offset },
                             UsedBytes = Mesh.Vertices.Count * HedraSize.Vector3 + Mesh.Indices.Count * sizeof(uint)
-                        })
-                };
+                        }));
                 var shape = CreateShapesRigidbody(Shapes);
                 if (shape != null)
                     bodies.Add(new Pair<RigidBody, PhysicsObjectInformation>(shape, new PhysicsObjectInformation
@@ -493,13 +504,28 @@ namespace Hedra.Engine.Bullet
                         UsedBytes = Shapes.Sum(S => S.SizeInBytes)
                     }));
 
-                RemoveChunk(Offset);
-                lock (_chunkLock)
+                lock (_bulletLock)
                 {
-                    _chunkBodies.Add(Offset, bodies.Select(B => B.One).ToArray());
+                    // Removal/replacement may happen while geometry is being built.
+                    // Only the latest still-pending build may publish its bodies.
+                    if (!_pendingChunkBuilds.TryGetValue(Offset, out var current) || !ReferenceEquals(current, ticket))
+                        return;
+                    RemoveChunkBodies(Offset);
+                    lock (_chunkLock)
+                    {
+                        _chunkBodies.Add(Offset, bodies.Select(B => B.One).ToArray());
+                    }
+                    handedOff = true;
+                    for (var i = 0; i < bodies.Count; ++i) Add(bodies[i].One, bodies[i].Two);
                 }
-
-                for (var i = 0; i < bodies.Count; ++i) Add(bodies[i].One, bodies[i].Two);
+            }
+            finally
+            {
+                lock (_bulletLock)
+                    if (_pendingChunkBuilds.TryGetValue(Offset, out var current) && ReferenceEquals(current, ticket))
+                        _pendingChunkBuilds.Remove(Offset);
+                if (!handedOff)
+                    for (var i = 0; i < bodies.Count; i++) DisposeBody(bodies[i].One);
             }
         }
 
@@ -507,29 +533,27 @@ namespace Hedra.Engine.Bullet
         {
             lock (_bulletLock)
             {
-                lock (_chunkLock)
-                {
-                    if (!_chunkBodies.ContainsKey(Offset)) return;
-                    var bodies = _chunkBodies[Offset];
-                    for (var i = 0; i < bodies.Length; ++i) RemoveAndDispose(bodies[i]);
+                _pendingChunkBuilds.Remove(Offset);
+                RemoveChunkBodies(Offset);
+            }
+        }
 
-                    _chunkBodies.Remove(Offset);
-                }
+        private static void RemoveChunkBodies(Vector2 Offset)
+        {
+            // Caller holds _bulletLock; publication and removal stay atomic.
+            lock (_chunkLock)
+            {
+                if (!_chunkBodies.ContainsKey(Offset)) return;
+                var bodies = _chunkBodies[Offset];
+                for (var i = 0; i < bodies.Length; ++i) RemoveAndDispose(bodies[i]);
+                _chunkBodies.Remove(Offset);
             }
         }
 
         private static RigidBody CreateShapesRigidbody(CollisionShape[] Shapes)
         {
             if (Shapes.Length == 0) return null;
-            var accumulator = new VertexData();
-            for (var i = 0; i < Shapes.Length; ++i)
-                accumulator += new VertexData
-                {
-                    Vertices = Shapes[i].Vertices.ToList(),
-                    Indices = Shapes[i].Indices.ToList()
-                };
-            accumulator.UniqueVertices();
-            var uniqueShape = new CollisionShape(accumulator);
+            var uniqueShape = BulletMeshData.Combine(Shapes);
             var offset =
                 uniqueShape.BroadphaseCenter
                     .Compatible(); //(Shapes.Select(S => S.BroadphaseCenter).Aggregate((S1,S2) => S1 + S2) / Shapes.Length).Compatible();
@@ -581,12 +605,17 @@ namespace Hedra.Engine.Bullet
 
         private static RigidBody CreateStaticRigidbody(BulletSharp.CollisionShape Shape)
         {
-            using (var bodyInfo = new RigidBodyConstructionInfo(0, new DefaultMotionState(), Shape))
+            // Rigid-body construction touches Bullet's global debug ID counter.
+            // Serialize this small step; independent mesh/BVH construction stays outside.
+            lock (_bulletLock)
             {
-                var body = new RigidBody(bodyInfo);
-                body.CollisionFlags |= CollisionFlags.StaticObject;
-                body.Friction = 0;
-                return body;
+                using (var bodyInfo = new RigidBodyConstructionInfo(0, new DefaultMotionState(), Shape))
+                {
+                    var body = new RigidBody(bodyInfo);
+                    body.CollisionFlags |= CollisionFlags.StaticObject;
+                    body.Friction = 0;
+                    return body;
+                }
             }
         }
 
@@ -602,13 +631,7 @@ namespace Hedra.Engine.Bullet
         private static IndexedMesh CreateIndexedMesh(ICollection<uint> Indices,
             ICollection<System.Numerics.Vector3> Vertices)
         {
-            var indexedMesh = new IndexedMesh();
-            indexedMesh.Allocate(Indices.Count / 3, Vertices.Count);
-            indexedMesh.SetData(
-                Indices.Select(I => (int)I).ToList(),
-                Vertices.SelectMany(V => new[] { V.X, V.Y, V.Z }).ToList()
-            );
-            return indexedMesh;
+            return BulletMeshData.Create(Indices, Vertices);
         }
 
         private static void CheckForCollisionEvents()
@@ -616,17 +639,15 @@ namespace Hedra.Engine.Bullet
             _currentPairs.Clear();
             for (var i = 0; i < _dispatcher.NumManifolds; ++i)
             {
-                var manifold = _dispatcher.GetManifoldByIndexInternal(i);
-                if (manifold.NumContacts <= 0) continue;
-
-                var pair = new Pair<CollisionObject, CollisionObject>(manifold.Body0, manifold.Body1);
+                if (!_contactReader.TryGetBodies(i, out var body0, out var body1)) continue;
+                var pair = new CollisionPair(body0, body1);
                 _currentPairs.Add(pair);
-                if (!_pairsLastUpdate.Contains(pair)) OnCollision?.Invoke(pair.One, pair.Two);
+                if (!_pairsLastUpdate.Contains(pair)) ContactEventRouter.Invoke(OnCollision, pair.One, pair.Two);
             }
 
             foreach (var pair in _pairsLastUpdate)
                 if (!_currentPairs.Contains(pair))
-                    OnSeparation?.Invoke(pair.One, pair.Two);
+                    ContactEventRouter.Invoke(OnSeparation, pair.One, pair.Two);
 
             /* Switch the references to avoid copying data */
             var temp = _pairsLastUpdate;

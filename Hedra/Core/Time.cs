@@ -19,16 +19,18 @@ namespace Hedra.Core
     {
         private static readonly Dictionary<int, TimeProvider> Providers = new Dictionary<int, TimeProvider>();
         private static readonly object Lock = new object();
+        [ThreadStatic] private static TimeProvider _current;
         public static float TimeScale { get; private set; } = 1;
         public static bool Paused => TimeScale <= 0.005f;
-        public static TimeProvider Current
+        // Registration only adds providers; an existing thread keeps its identity.
+        // Cache that reference, while every time property still reads live values.
+        public static TimeProvider Current => _current ?? GetCurrentForThread();
+
+        private static TimeProvider GetCurrentForThread()
         {
-            get
+            lock (Lock)
             {
-                lock (Lock)
-                {
-                    return Providers[Thread.CurrentThread.ManagedThreadId];
-                }
+                return _current = Providers[Thread.CurrentThread.ManagedThreadId];
             }
         }
 
@@ -64,8 +66,10 @@ namespace Hedra.Core
         {
             lock (Lock)
             {
-                if (!Providers.ContainsKey(Thread.CurrentThread.ManagedThreadId))
-                    Providers.Add(Thread.CurrentThread.ManagedThreadId, new TimeProvider());
+                var id = Thread.CurrentThread.ManagedThreadId;
+                if (!Providers.TryGetValue(id, out var provider))
+                    Providers.Add(id, provider = new TimeProvider());
+                _current = provider;
             }
         }
 

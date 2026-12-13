@@ -102,7 +102,7 @@ namespace Hedra.Engine.Player.Inventory
 
         private void MouseMove(object Sender, MouseMoveEventArgs EventArgs)
         {
-            var newCoords = Mathf.ToNormalizedDeviceCoordinates(
+            var newCoords = InterfaceViewport.ToInterface(
                 new Vector2(EventArgs.X, GameSettings.SurfaceHeight - EventArgs.Y),
                 new Vector2(GameSettings.SurfaceWidth, GameSettings.SurfaceHeight)
             );

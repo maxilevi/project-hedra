@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Hedra.Engine.WorldBuilding;
 using System.Runtime.Serialization;
@@ -23,8 +24,10 @@ namespace HedraTests.Generation
         {
             private readonly int _seed;
             private readonly bool _features;
-            public Provider(int Seed, bool Features) { _seed = Seed; _features = Features; }
-            float IWorldProvider.GetNoise(float X, float Y) => _features ? (float)(Math.Sin(X * .7) * Math.Cos(Y * .9)) : 0;
+            private readonly bool _realNoise;
+            public Provider(int Seed, bool Features, bool RealNoise) { _seed = Seed; _features = Features; _realNoise = RealNoise; }
+            float IWorldProvider.GetNoise(float X, float Y) => _realNoise ? (float)OpenSimplexNoise.Evaluate(X, Y)
+                : _features ? (float)(Math.Sin(X * .7) * Math.Cos(Y * .9)) : 0;
             public override int Seed => _seed;
         }
         private sealed class Generator : LandscapeGenerator
@@ -43,19 +46,30 @@ namespace HedraTests.Generation
         private readonly IGameProvider _game;
         private readonly RegionGeneration _region;
         private readonly Generator _generator;
+        private readonly FieldInfo[] _simplexFields;
+        private readonly object[] _simplexState;
         public Block[] Blocks { get; } = new Block[Chunk.BoundsX * Chunk.BoundsY * Chunk.BoundsZ];
 
         private readonly Chunk _chunk;
+        public Chunk Parent => _chunk;
         public CoordinateHash3D[] WaterPositions => ((List<CoordinateHash3D>)typeof(Chunk)
             .GetField("_waterPositions", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_chunk))?.ToArray()
             ?? Array.Empty<CoordinateHash3D>();
 
-        public HeadlessGenerationFixture(int Seed, int X, int Z, bool Features = false, BiomeGenerationDesign Design = null)
+        public HeadlessGenerationFixture(int Seed, int X, int Z, bool Features = false, BiomeGenerationDesign Design = null,
+            bool RealWorldNoise = false)
         {
             _world = World.Provider;
             _game = GameManager.Provider;
             GameManager.Provider = new SimpleGameProviderMock();
-            var provider = new Provider(Seed, Features) { WorldBuilding = new Hedra.Engine.WorldBuilding.WorldBuilding() };
+            if (RealWorldNoise)
+            {
+                _simplexFields = new[] { "perm", "perm2D", "perm3D", "rng" }.Select(name => typeof(OpenSimplexNoise)
+                    .GetField(name, BindingFlags.Static | BindingFlags.NonPublic)).ToArray();
+                _simplexState = _simplexFields.Select(field => field.GetValue(null)).ToArray();
+                OpenSimplexNoise.Load(Seed);
+            }
+            var provider = new Provider(Seed, Features, RealWorldNoise) { WorldBuilding = new Hedra.Engine.WorldBuilding.WorldBuilding() };
             World.Provider = provider;
             _region = new RegionGeneration(Seed, Design ?? new NormalBiomeGenerationDesign());
             var region = new Region { Generation = _region };
@@ -79,8 +93,10 @@ namespace HedraTests.Generation
                     new RoundedGroundwork(new Vector3(X + 110, 0, Z + 20), 25, BlockType.Air)
                 };
                 var building = new Mock<IWorldBuilding>();
+                var landformData = Enumerable.Range(0, 64).Select(lx => Enumerable.Range(0, 64)
+                    .Select(lz => (float)(Math.Sin(lx * .13) * Math.Cos(lz * .17)) * .05f).ToArray()).ToArray();
                 building.Setup(b => b.GetPlateausFor(It.IsAny<Vector2>())).Returns(plateaus);
-                building.Setup(b => b.GetLandformsFor(It.IsAny<Vector2>())).Returns(Array.Empty<Landform>());
+                building.Setup(b => b.GetLandformsFor(It.IsAny<Vector2>())).Returns(new[] { new Landform(new Vector2(X, Z), landformData) });
                 building.Setup(b => b.GetGroundworksFor(It.IsAny<Vector2>())).Returns(groundworks);
                 provider.WorldBuilding = building.Object;
             }
@@ -103,6 +119,8 @@ namespace HedraTests.Generation
             _region.Dispose();
             World.Provider = _world;
             GameManager.Provider = _game;
+            if (_simplexState != null)
+                for (var i = 0; i < _simplexFields.Length; i++) _simplexFields[i].SetValue(null, _simplexState[i]);
         }
     }
 }

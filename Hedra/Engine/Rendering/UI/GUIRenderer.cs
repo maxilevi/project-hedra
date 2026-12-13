@@ -5,6 +5,7 @@ using System.Numerics;
 using Hedra.Engine.Management;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Windowing;
+using Hedra.Game;
 using Hedra.Rendering;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -21,6 +22,9 @@ namespace Hedra.Engine.Rendering.UI
         private static VAO<Vector2> _vao;
         private static VBO<Vector2> _vbo;
         private readonly object _lock;
+        private readonly Shader _defaultShader;
+        private GuiTextureBatch _batch;
+        public bool BatchTextures { get; set; } = true;
         private readonly List<TextureCommand> _renderableUIList;
         private readonly HashSet<TextureCommand> _renderableUISet;
         private readonly List<GUITexture> _textures;
@@ -28,6 +32,7 @@ namespace Hedra.Engine.Rendering.UI
         public GUIRenderer()
         {
             Shader = Shader.Build("Shaders/GUI.vert", "Shaders/GUI.frag");
+            _defaultShader = Shader;
             _renderableUISet = new HashSet<TextureCommand>();
             _renderableUIList = new List<TextureCommand>();
             _textures = new List<GUITexture>();
@@ -64,6 +69,7 @@ namespace Hedra.Engine.Rendering.UI
 
         public void Dispose()
         {
+            _batch?.Dispose();
             _vbo.Dispose();
         }
 
@@ -155,9 +161,31 @@ namespace Hedra.Engine.Rendering.UI
                 foreach (var texture in _textures)
                 {
                     if (texture == null || !texture.Enabled || texture.Scale == Vector2.Zero) continue;
+                    var batchable = BatchTextures && ReferenceEquals(Shader, _defaultShader) &&
+                        Renderer.Provider is IMatrixArrayGLProvider && texture.IdPointer == null && texture.GetType() == typeof(GUITexture) &&
+                        IsSmallBatchImage(texture);
+                    if (!batchable) FlushBatch();
                     var id = texture.Id;
-                    if (IsValidId(id)) BaseDraw(texture, id, Shader);
+                    if (!IsValidId(id)) continue;
+                    if (batchable && !(TextureRegistry.UsesLinearGuiFiltering(id) &&
+                        TextureRegistry.UsesLinearGuiFiltering(texture.BackGroundId) &&
+                        TextureRegistry.UsesLinearGuiFiltering(texture.MaskId)))
+                    {
+                        FlushBatch();
+                        batchable = false;
+                    }
+                    if (batchable)
+                    {
+                        if (_batch == null) _batch = new GuiTextureBatch(this);
+                        _batch.Begin();
+                        DrawCount += _batch.Add(texture, id);
+                    }
+                    else
+                    {
+                        if (BaseDraw(texture, id, Shader)) DrawCount++;
+                    }
                 }
+                FlushBatch();
             }
 
             UnsetDrawing();
@@ -169,36 +197,64 @@ namespace Hedra.Engine.Rendering.UI
             }
         }
 
-        private void BaseDraw(GUITexture Texture, uint Id, Shader CustomProgram)
+        private void FlushBatch()
         {
-            if (Texture.Scale == Vector2.Zero || !Texture.Enabled) return;
+            if (_batch == null || !_batch.Active) return;
+            DrawCount += _batch.Flush();
+            _batch.End();
+            Shader.Bind();
+            LoadTextureUniforms(_batch.LastTexture, Shader);
+        }
+
+        private static bool IsSmallBatchImage(GUITexture Texture)
+        {
+            // Sampler selection costs more than a saved draw for large images.
+            // Keep backgrounds and large panels on the original simple shader.
+            var scale = Texture.Scale * InterfaceViewport.Scale;
+            return Math.Abs(scale.X * scale.Y) * Math.Max(1, GameSettings.DeviceWidth) *
+                Math.Max(1, GameSettings.DeviceHeight) <= 16384;
+        }
+
+        private bool BaseDraw(GUITexture Texture, uint Id, Shader CustomProgram)
+        {
+            if (Texture.Scale == Vector2.Zero || !Texture.Enabled) return false;
 
             Renderer.ActiveTexture(TextureUnit.Texture0);
             Renderer.BindTexture(TextureTarget.Texture2D, Id);
-            CustomProgram["Texture"] = 0;
 
             Renderer.ActiveTexture(TextureUnit.Texture1);
             Renderer.BindTexture(TextureTarget.Texture2D, Texture.BackGroundId);
-            CustomProgram["Background"] = 1;
 
             if (Texture.UseMask)
             {
                 Renderer.ActiveTexture(TextureUnit.Texture2);
                 Renderer.BindTexture(TextureTarget.Texture2D, Texture.MaskId);
-                CustomProgram["Mask"] = 2;
             }
 
-            CustomProgram["Scale"] = Texture.Scale;
-            CustomProgram["Position"] = Texture.AdjustedPosition;
-            CustomProgram["Flipped"] = Texture.IdPointer == null && !Texture.Flipped ? 0 : 1;
-            CustomProgram["Opacity"] = Texture.Opacity;
-            CustomProgram["Grayscale"] = Texture.Grayscale ? 1 : 0;
-            CustomProgram["Tint"] = Texture.Tint;
-            CustomProgram["Rotation"] = Math.Abs(Texture.Angle) < .05f ? Matrix4x4.Identity : Texture.RotationMatrix;
-            CustomProgram["UseMask"] = Texture.UseMask ? 1 : 0;
-
+            LoadTextureUniforms(Texture, CustomProgram);
             DrawQuad();
-            DrawCount++;
+            return true;
+        }
+
+        internal bool DrawBatchFallback(GUITexture Texture, uint Id)
+        {
+            Shader.Bind();
+            return BaseDraw(Texture, Id, Shader);
+        }
+
+        private static void LoadTextureUniforms(GUITexture Texture, Shader CustomProgram)
+        {
+            CustomProgram.SetUniform("Texture", 0);
+            CustomProgram.SetUniform("Background", 1);
+            if (Texture.UseMask) CustomProgram.SetUniform("Mask", 2);
+            CustomProgram.SetUniform("Scale", Texture.Scale * InterfaceViewport.Scale);
+            CustomProgram.SetUniform("Position", GUITexture.Adjust(Texture.Position));
+            CustomProgram.SetUniform("Flipped", Texture.IdPointer == null && !Texture.Flipped ? 0 : 1);
+            CustomProgram.SetUniform("Opacity", Texture.Opacity);
+            CustomProgram.SetUniform("Grayscale", Texture.Grayscale ? 1 : 0);
+            CustomProgram.SetUniform("Tint", Texture.Tint);
+            CustomProgram.SetUniform("Rotation", Math.Abs(Texture.Angle) < .05f ? Matrix4x4.Identity : Texture.RotationMatrix);
+            CustomProgram.SetUniform("UseMask", Texture.UseMask ? 1 : 0);
         }
 
         public static void SetDraw(Shader CustomProgram = null)
@@ -235,7 +291,7 @@ namespace Hedra.Engine.Rendering.UI
             if (IsValidId(id))
             {
                 SetDraw(CustomProgram);
-                BaseDraw(Texture, id, CustomProgram ?? Shader);
+                if (BaseDraw(Texture, id, CustomProgram ?? Shader)) DrawCount++;
                 UnsetDrawing(CustomProgram);
             }
         }
