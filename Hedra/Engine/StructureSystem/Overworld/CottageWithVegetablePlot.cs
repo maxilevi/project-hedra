@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Hedra.Core;
 using Hedra.Engine.Generation;
@@ -26,10 +27,11 @@ namespace Hedra.Engine.StructureSystem.Overworld
             for (var i = 0; i < children.Length; ++i)
                 if (children[i] is SleepingPad)
                     children[i].Dispose();
-            /* Add all the new beds */
+            /* Add all the new beds. Seeded by position so a rebuild keeps the same layout. */
+            var rng = new Random(Unique.GenerateSeed(Structure.Position.Xz()));
             for (var i = 0; i < BanditPositions.Length; ++i)
             {
-                var rotation = Vector3.UnitY * Utils.Rng.NextFloat() * 360f;
+                var rotation = Vector3.UnitY * rng.NextFloat() * 360f;
                 CampfireDesign.SpawnMat(
                     BanditPositions[i],
                     rotation,

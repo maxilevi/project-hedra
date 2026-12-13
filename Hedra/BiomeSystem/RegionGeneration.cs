@@ -71,8 +71,9 @@ namespace Hedra.BiomeSystem
                 _design.BuildHeightMap(_noise, _tempHeightMap, null, 1, Chunk.BlockSize, new Vector2(X, Z));
 
                 var chunkOffset = World.ToChunkSpace(new Vector2(X, Z));
-                World.StructureHandler.CheckLandforms(chunkOffset);
-                var landformAddon = LandscapeGenerator.HandleLandforms(new Vector2(X, Z), World.WorldBuilding.Landforms);
+                var landformAddon = 0f;
+                World.StructureHandler.WithLandforms(chunkOffset, () =>
+                    landformAddon = LandscapeGenerator.HandleLandforms(new Vector2(X, Z), World.WorldBuilding.Landforms));
                 
                 for (var i = 0; i < Chunk.Height; ++i)
                     _tempDensityMap[0][i][0] =

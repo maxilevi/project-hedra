@@ -1,3 +1,4 @@
+using Hedra.Core;
 using System;
 using System.Numerics;
 using Hedra.BiomeSystem;
@@ -22,7 +23,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
             var position = Structure.Position;
             var obelisk = (Obelisk)Structure.WorldObject;
             var scale = Vector3.One * 6;
-            var rng = new Random((int)(position.X / 11 * (position.Z / 13)));
+            var rng = new Random(Unique.GenerateSeed(position.Xz()) ^ 0x5bd1e995); // was (x/11)*(z/13): zero on the axes and overflowing far out
             var originalModel = CacheManager.GetModel(CacheItem.Obelisk);
             var model = originalModel.ShallowClone();
             var shapes = CacheManager.GetShape(originalModel).DeepClone().ToArray();
@@ -43,7 +44,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
                 shapes[i].Transform(Matrix4x4.CreateTranslation(position));
             }
 
-            obelisk.Type = (ObeliskType)Utils.Rng.Next(0, (int)ObeliskType.MaxItems);
+            obelisk.Type = (ObeliskType)rng.Next(0, (int)ObeliskType.MaxItems);
 
             Structure.AddCollisionShape(shapes);
             Structure.AddStaticElement(model);

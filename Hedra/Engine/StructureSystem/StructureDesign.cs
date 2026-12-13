@@ -18,6 +18,9 @@ namespace Hedra.Engine.StructureSystem
     public abstract class StructureDesign
     {
         private static readonly object CheckLock = new object();
+        /* Designs that opt out of deferred geometry were always built one at a time; keep that, but without
+         * holding CheckLock, so placement on other workers is not blocked by a build. */
+        private static readonly object ImmediateBuildLock = new object();
         public virtual int SearchRadius => PlateauRadius;
         public abstract int PlateauRadius { get; }
         public abstract VertexData Icon { get; }
@@ -50,6 +53,7 @@ namespace Hedra.Engine.StructureSystem
             bool DeferGeometry = false)
         {
             using var profile = GenerationMetrics.Measure("structure_placement_total");
+            CollidableStructure placed = null;
             lock (CheckLock)
             {
                 Distribution.Seed = BuildRngSeed(ChunkPosition);
@@ -61,17 +65,24 @@ namespace Hedra.Engine.StructureSystem
                     using (GenerationMetrics.Measure($"structure_setup_{GetType().Name}"))
                         item = Setup(targetPosition, BuildRng(ChunkPosition));
                     item.MapPosition = ChunkPosition;
+                    item.IsDiscovered = true;
                     World.StructureHandler.AddStructure(item);
-                    var handler = World.StructureHandler;
-                    if (DeferGeometry && AllowDeferredGeometry)
-                        World.Builder.ProcessStructure(() => { if (!item.Disposed) handler.Build(item); },
-                            item.Position.Xz(), Math.Max(PlateauRadius, SearchRadius));
-                    else handler.Build(item);
-                    return true;
+                    placed = item;
                 }
             }
 
-            return false;
+            if (placed == null) return false;
+            /* Geometry is built outside CheckLock: the lock only guards the check-and-register step, and holding it
+             * for a full build serialized every generation worker behind one structure. Built stays false until the
+             * build finishes, which already keeps the structure from being removed early. */
+            var handler = World.StructureHandler;
+            if (DeferGeometry && AllowDeferredGeometry)
+                World.Builder.ProcessStructure(() => { if (!placed.Disposed) handler.Build(placed); },
+                    placed.Position.Xz(), Math.Max(PlateauRadius, SearchRadius));
+            else
+                lock (ImmediateBuildLock)
+                    handler.Build(placed);
+            return true;
         }
 
         public static bool InterferesWithAnotherStructure(Vector3 TargetPosition)
@@ -82,11 +93,13 @@ namespace Hedra.Engine.StructureSystem
         public virtual bool ShouldRemove(CollidableStructure Structure)
         {
             var chunkOffset = World.ToChunkSpace(Structure.Position);
+            /* Inclusive upper bound: discovery registers offsets in [-k, k), so the chunk k widths away still
+             * references this structure's offset. */
             for (var x = Math.Min(-2, -SearchRadius / Chunk.Width * 2);
-                x < Math.Max(2, SearchRadius / Chunk.Width * 2);
+                x <= Math.Max(2, SearchRadius / Chunk.Width * 2);
                 x++)
             for (var z = Math.Min(-2, -SearchRadius / Chunk.Width * 2);
-                z < Math.Max(2, SearchRadius / Chunk.Width * 2);
+                z <= Math.Max(2, SearchRadius / Chunk.Width * 2);
                 z++)
             {
                 var offset = new Vector2(chunkOffset.X + x * Chunk.Width, chunkOffset.Y + z * Chunk.Width);

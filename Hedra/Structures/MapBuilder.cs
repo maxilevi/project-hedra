@@ -33,12 +33,25 @@ namespace Hedra.Structures
             var design = StructureGrid.Sample(chunkOffset, Biome.Structures.Designs);
             if (design != null && SampleDesign(design, chunkOffset, Biome, Distribution.Value, EmptyItems))
             {
-                _cache.TryAdd(Position, design);
+                Remember(Position, design);
                 return design;
             }
             
-            _cache.TryAdd(Position, null);
+            Remember(Position, null);
             return null;
+        }
+
+        /* Sampling only depends on the position, so entries can be dropped safely. Without a bound the cache grew
+         * with every chunk offset ever visited. */
+        private const int MaxCachedPositions = 1 << 15;
+        private static int _cachedCount;
+
+        private static void Remember(Vector3 Position, StructureDesign Design)
+        {
+            if (!_cache.TryAdd(Position, Design)) return;
+            if (Interlocked.Increment(ref _cachedCount) <= MaxCachedPositions) return;
+            Interlocked.Exchange(ref _cachedCount, 0);
+            _cache = new ConcurrentDictionary<Vector3, StructureDesign>();
         }
         
         private static bool SampleDesign(StructureDesign Design, Vector2 ChunkPosition, Region Biome,
@@ -52,6 +65,7 @@ namespace Hedra.Structures
 
         public static void Discard()
         {
+            Interlocked.Exchange(ref _cachedCount, 0);
             _cache = new ConcurrentDictionary<Vector3, StructureDesign>();
         }
     }

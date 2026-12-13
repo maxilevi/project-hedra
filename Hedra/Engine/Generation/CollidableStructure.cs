@@ -57,6 +57,8 @@ namespace Hedra.Engine.Generation
 
         public Vector3 Position { get; private set; }
         public Vector2 MapPosition { get; set; }
+        /* True when placed by offset discovery; its lifetime then follows the discovery reference count. */
+        public bool IsDiscovered { get; set; }
         public RoundedPlateau Mountain { get; }
         public BaseStructure WorldObject { get; }
         public WaypointGraph Waypoints { get; set; }

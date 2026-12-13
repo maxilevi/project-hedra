@@ -32,7 +32,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
         public BanditCamp(Vector3 Position, float Radius) : base(Position)
         {
             this.Radius = Radius;
-            BuildRescuee(new Random((int)(Position.X / 11 * (Position.Z / 13))));
+            BuildRescuee(new Random(Unique.GenerateSeed(Position.Xz()) ^ 0x5bd1e995));
             _campfire = new Campfire(Position);
             _item = ItemPool.Grab(new ItemPoolSettings(ItemTier.Rare));
             EventDispatcher.RegisterKeyDown(this,

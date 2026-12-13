@@ -54,6 +54,13 @@ public class OffsetChecker
 
     public List<Vector2> RegisterRange(Vector2 Original, int Min, int Max)
     {
+        return RegisterRange(Original, Original, Min, Max);
+    }
+
+    /* Key identifies who holds the references (released by DeleteOffset(Key)); Center is where the range is. */
+    public List<Vector2> RegisterRange(Vector2 Key, Vector2 Center, int Min, int Max)
+    {
+        var Original = Key;
         var newPositions = new List<Vector2>();
         lock (_checkedPositionsLock)
         {
@@ -67,7 +74,7 @@ public class OffsetChecker
                 for (var z = Min; z < Max; ++z)
                 {
                     if (hasRange && x >= previous.Min && x < previous.Max && z >= previous.Min && z < previous.Max) continue;
-                    var position = Original + new Vector2(x, z) * Chunk.Width;
+                    var position = Center + new Vector2(x, z) * Chunk.Width;
                     if (_checkedPositions.TryGetValue(position, out var count))
                         _checkedPositions[position] = count + 1;
                     else
@@ -108,6 +115,15 @@ public class OffsetChecker
         foreach (var dependency in dependencies) dependency.GetAwaiter().GetResult();
     }
 
+    /* True while any registered range still references the position, i.e. a revisit would not sample it again. */
+    public bool IsReferenced(Vector2 Position)
+    {
+        lock (_checkedPositionsLock)
+        {
+            return _checkedPositions.ContainsKey(Position);
+        }
+    }
+
     public void FailRange(Vector2 Original, Exception Failure)
     {
         lock (_checkedPositionsLock)
@@ -128,8 +144,9 @@ public class OffsetChecker
                 if (!_offsetsToCheckedStructures.ContainsKey(ChunkOffset)) return;
                 foreach (var position in _offsetsToCheckedStructures[ChunkOffset])
                 {
-                    _checkedPositions[position] -= 1;
-                    if (_checkedPositions[position] != 0) continue;
+                    if (!_checkedPositions.TryGetValue(position, out var count)) continue;
+                    _checkedPositions[position] = count - 1;
+                    if (count - 1 != 0) continue;
                     
                     _checkedPositions.Remove(position);
                     _pending.Remove(position);

@@ -1,3 +1,4 @@
+using Hedra.Core;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -40,7 +41,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
         public override void Build(CollidableStructure Structure)
         {
             var position = Structure.Position;
-            var rng = new Random((int)(position.X / 11 * (position.Z / 13)));
+            var rng = new Random(Unique.GenerateSeed(position.Xz()) ^ 0x5bd1e995); // was (x/11)*(z/13): zero on the axes and overflowing far out
 
             const int tombstoneCount = 25;
 

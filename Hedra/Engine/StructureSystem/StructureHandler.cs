@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Threading;
 using Hedra.Engine.BiomeSystem;
 using Hedra.Engine.Generation;
 using Hedra.Engine.Generation.ChunkSystem;
@@ -100,30 +101,38 @@ namespace Hedra.Engine.StructureSystem
 
         private void OnChunkDisposed(Chunk Chunk)
         {
+            /* Release this chunk's discovery references first, so the removal pass sees the updated counts. */
+            var offset = new Vector2(Chunk.OffsetX, Chunk.OffsetZ);
+            _structureChecker.DeleteOffset(offset, (P) => {});
+            ReleaseLandforms(offset);
+
             lock (_lock)
             {
+                var removed = false;
                 for (var i = _itemWatchers.Count - 1; i > -1; --i)
                 {
                     var item = _itemWatchers[i];
                     if (ShouldRemove(item.Structure))
                     {
-                        UnregisterStructure(item.Structure.Position.Xz().ToVector3());
+                        UnregisterStructure(item.Structure.Position.Xz().ToVector3(), item.Structure);
                         item.Dispose();
                         _itemWatchers.RemoveAt(i);
+                        removed = true;
                     }
                 }
 
-                Dirty();
+                if (removed) Dirty();
             }
+        }
 
-            var offset = new Vector2(Chunk.OffsetX, Chunk.OffsetZ);
-            _structureChecker.DeleteOffset(offset, (P) => {});
-            _landformChecker.DeleteOffset(offset, (P) =>
+        private void ReleaseLandforms(Vector2 Key)
+        {
+            _landformChecker.DeleteOffset(Key, (P) =>
             {
                 lock (_landformLock)
                 {
                     if (!_registeredLandforms.TryGetValue(P, out var value)) return;
-                                
+
                     World.WorldBuilding.RemoveLandform(value);
                     _registeredLandforms.Remove(P);
                 }
@@ -153,8 +162,12 @@ namespace Hedra.Engine.StructureSystem
             return structs.OrderBy(S => (Position - S.Two).LengthFast()).ToList();
         }
 
-        private static bool ShouldRemove(CollidableStructure Structure)
+        private bool ShouldRemove(CollidableStructure Structure)
         {
+            /* A discovered structure must outlive every reference to its offset. Otherwise it is disposed while the
+             * offset still counts as checked, and coming back never places it again. The reference check is O(1),
+             * so it also skips the per-design chunk scan for most structures. */
+            if (Structure.IsDiscovered && _structureChecker.IsReferenced(Structure.MapPosition)) return false;
             /* Offset is not used because this causes issues when chunks are deleted at chunk edges */
             return Structure.Design.ShouldRemove(Structure) && Structure.Built && Structure.ActiveQuests == 0;
         }
@@ -187,15 +200,22 @@ namespace Hedra.Engine.StructureSystem
             {
                 try
                 {
-                    var design = MapBuilder.Sample(World.ToChunkSpace(Offset).ToVector3(), region);
+                    /* Sample with the offset's own region. Using the requesting chunk's region made the result depend
+                     * on which neighbour got there first, and MapBuilder caches by position only. */
+                    var offsetRegion = Offset == ChunkOffset ? region : World.BiomePool.GetRegion(Offset.ToVector3());
+                    var design = MapBuilder.Sample(World.ToChunkSpace(Offset).ToVector3(), offsetRegion);
                     if (design != null && design.MeetsRequirements(Offset))
-                        design.PlaceDesign(Offset, distribution, region, World.StructureHandler.StructureItems, true);
-                    checker.CompletePosition(Offset);
+                        design.PlaceDesign(Offset, distribution, offsetRegion, World.StructureHandler.StructureItems, true);
                 }
                 catch (Exception e)
                 {
-                    checker.FailRange(ChunkOffset, e);
-                    throw;
+                    /* Isolate the failure to this offset. Failing the whole range left the faulted positions
+                     * registered forever, and every chunk that waited on them failed too. */
+                    Log.WriteLine($"Failed to place structure at {Offset}: {e}");
+                }
+                finally
+                {
+                    checker.CompletePosition(Offset);
                 }
             }
             checker.WaitForRange(ChunkOffset);
@@ -203,39 +223,81 @@ namespace Hedra.Engine.StructureSystem
 
         public void CheckLandforms(Vector2 ChunkOffset)
         {
+            CheckLandforms(ChunkOffset, ChunkOffset);
+        }
+
+        /* Runs Body with the landforms around ChunkOffset registered. Height queries for chunks that are not loaded
+         * use a temporary key that is released afterwards: no chunk dispose would ever release references
+         * registered under that offset, which leaked the landforms in WorldBuilding. */
+        public void WithLandforms(Vector2 ChunkOffset, Action Body)
+        {
+            if (World.GetChunkByOffset(ChunkOffset) != null)
+            {
+                CheckLandforms(ChunkOffset);
+                Body();
+                return;
+            }
+
+            var key = new Vector2(float.MaxValue, Interlocked.Increment(ref _transientLandformKey));
+            try
+            {
+                CheckLandforms(key, ChunkOffset);
+                Body();
+            }
+            finally
+            {
+                ReleaseLandforms(key);
+            }
+        }
+
+        private int _transientLandformKey;
+
+        private void CheckLandforms(Vector2 Key, Vector2 ChunkOffset)
+        {
             using var profile = GenerationMetrics.Measure("landform_discovery");
-            var underChunk = World.GetChunkAt(ChunkOffset.ToVector3());
-            var region = underChunk != null
-                ? underChunk.Biome
-                : World.BiomePool.GetRegion(ChunkOffset.ToVector3());
-            var maxSearchRadius = 1024;//Designs.Max(D => D.SearchRadius);
+            const int maxSearchRadius = 1024;
             /* Beware! This is created locally and we don't maintain a static instance because of multi-threading issues. */
             var distribution = new RandomDistribution(true);
             var checker = _landformChecker;
-            foreach (var Offset in RegisterSearch(checker, ChunkOffset, maxSearchRadius))
+            var radius = maxSearchRadius / Chunk.Width * 2;
+            foreach (var Offset in checker.RegisterRange(Key, ChunkOffset, Math.Min(-2, -radius), Math.Max(2, radius)))
             {
                 try
                 {
                     SampleLandform(Offset, distribution);
-                    checker.CompletePosition(Offset);
                 }
                 catch (Exception e)
                 {
-                    checker.FailRange(ChunkOffset, e);
-                    throw;
+                    /* Isolate the failure to this offset instead of faulting every waiter for good */
+                    Log.WriteLine($"Failed to place landform at {Offset}: {e}");
+                }
+                finally
+                {
+                    checker.CompletePosition(Offset);
                 }
             }
-            checker.WaitForRange(ChunkOffset);
+            checker.WaitForRange(Key);
         }
 
         private void SampleLandform(Vector2 Offset, RandomDistribution Rng)
         {
+            lock (_landformLock)
+            {
+                if (_registeredLandforms.ContainsKey(Offset)) return;
+            }
+
             var landform = LandformPlacer.Sample(Offset, Rng);
             if (landform != null)
             {
                 lock (_landformLock)
                 {
-                    _registeredLandforms.Add(Offset, landform);
+                    /* A position can be resampled after its count dropped to zero; never register it twice.
+                     * Sample already added it to WorldBuilding, so undo that for the duplicate. */
+                    if (!_registeredLandforms.TryAdd(Offset, landform))
+                    {
+                        World.WorldBuilding.RemoveLandform(landform);
+                        return;
+                    }
                     if (_registeredLandforms.Count > 35)
                         Log.WriteLine($"Landforms memory leak {_registeredLandforms.Count}");
                 }
@@ -286,6 +348,17 @@ namespace Hedra.Engine.StructureSystem
                 }
 
                 _registeredPositions.Add(Position, Structure);
+            }
+        }
+
+        /* Removes the key only if it still belongs to Structure: with a duplicate key, removing one structure
+         * used to unregister the other one. */
+        public void UnregisterStructure(Vector3 Position, CollidableStructure Structure)
+        {
+            lock (_registerLock)
+            {
+                if (_registeredPositions.TryGetValue(Position, out var registered) && registered == Structure)
+                    _registeredPositions.Remove(Position);
             }
         }
 

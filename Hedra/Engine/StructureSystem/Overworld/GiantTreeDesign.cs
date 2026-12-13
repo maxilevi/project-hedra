@@ -1,3 +1,4 @@
+using Hedra.Core;
 using System;
 using System.Numerics;
 using Hedra.BiomeSystem;
@@ -35,7 +36,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
         {
             var position = Structure.Position;
             var region = World.BiomePool.GetRegion(position);
-            var rng = new Random((int)(position.X / 11 * (position.Z / 13)));
+            var rng = new Random(Unique.GenerateSeed(position.Xz()) ^ 0x5bd1e995); // was (x/11)*(z/13): zero on the axes and overflowing far out
             var originalModel = CacheManager.GetModel(CacheItem.GiantTree);
             var model = originalModel.ShallowClone();
 
@@ -49,7 +50,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
             model.Color(AssetManager.ColorCode2, region.Colors.LeavesColor * .8f);
 
             model.AddWindValues();
-            var treeRng = Utils.Rng.NextFloat();
+            var treeRng = rng.NextFloat();
             for (var i = 0; i < model.Extradata.Count; i++)
                 model.Extradata[i] = Mathf.Pack(new Vector2(model.Extradata[i] * 2.5f, treeRng), 2048);
             model.GraduateColor(Vector3.UnitY);

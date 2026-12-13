@@ -9,6 +9,8 @@ namespace Hedra.Engine.StructureSystem
     public abstract class ChunkWatcher<T1> : IDisposable where T1 : ISearchable
     {
         private readonly Dictionary<T1, Chunk> _added;
+        /* Reverse index so a chunk dispose touches only that chunk's values instead of copying every entry. */
+        private readonly Dictionary<Chunk, HashSet<T1>> _byChunk = new();
         private readonly object _lock = new object();
         private bool _addedAfterCreation;
 
@@ -27,6 +29,7 @@ namespace Hedra.Engine.StructureSystem
                     if (pair.Value != null && !pair.Value.Disposed)
                         Delete(pair.Value, pair.Key);
                 _added.Clear();
+                _byChunk.Clear();
             }
 
             World.OnChunkReady -= OnChunkReady;
@@ -54,13 +57,15 @@ namespace Hedra.Engine.StructureSystem
         {
             lock (_lock)
             {
-                if (!Object.Disposed && (!_added.ContainsKey(Value) || _added[Value] != Object))
+                if (!Object.Disposed && (!_added.TryGetValue(Value, out var previous) || previous != Object))
                 {
                     Add(Object, Value);
-                    if (_added.ContainsKey(Value))
-                        _added[Value] = Object;
-                    else
-                        _added.Add(Value, Object);
+                    if (previous != null && _byChunk.TryGetValue(previous, out var previousValues))
+                        previousValues.Remove(Value);
+                    _added[Value] = Object;
+                    if (!_byChunk.TryGetValue(Object, out var values))
+                        _byChunk.Add(Object, values = new HashSet<T1>());
+                    values.Add(Value);
                 }
             }
         }
@@ -98,10 +103,9 @@ namespace Hedra.Engine.StructureSystem
         {
             lock (_lock)
             {
-                var dict = _added.ToArray();
-                foreach (var pair in dict)
-                    if (pair.Value == Object)
-                        _added[pair.Key] = null;
+                if (!_byChunk.Remove(Object, out var values)) return;
+                foreach (var value in values)
+                    _added[value] = null;
             }
         }
     }

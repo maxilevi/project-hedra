@@ -42,7 +42,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
         {
             const float roasterScale = .75f;
             var position = Structure.Position;
-            var rng = new Random((int)(position.X / 11 * (position.Z / 13)));
+            var rng = new Random(Unique.GenerateSeed(position.Xz()) ^ 0x5bd1e995); // was (x/11)*(z/13): zero on the axes and overflowing far out
             var originalRoaster = CacheManager.GetModel(CacheItem.CampfireRoaster);
             var roasterModel = originalRoaster.ShallowClone();
             roasterModel.Transform(Matrix4x4.CreateScale(roasterScale));
