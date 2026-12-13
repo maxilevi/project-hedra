@@ -17,6 +17,12 @@ namespace Hedra.Engine.PlantSystem
         public virtual bool CanBePlacedOnWater => false;
 
         /// <summary>
+        ///     True when the plants it places are LOD affected (only drawn at LOD 2 or better). Those are placed
+        ///     when the chunk first meshes at that detail instead of during generation.
+        /// </summary>
+        public virtual bool PlacesLodAffectedPlants => true;
+
+        /// <summary>
         ///     Plant design to use for this placement design.
         /// </summary>
         public abstract PlantDesign GetDesign(Vector3 Position, Chunk UnderChunk, Random Rng);

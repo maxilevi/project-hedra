@@ -271,6 +271,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 if (Disposed || !IsGenerated || !Landscape.BlocksSetted || !Landscape.StructuresPlaced) return;
                 if (_terrainBuilder.Sparsity == null || !_terrainBuilder.Sparsity.IsComplete) BuildSparsity();
                 var buildingLod = Lod;
+                if (buildingLod <= BiomeGenerator.MaxLodForPlants && !Landscape.LodPlantsPlaced)
+                    /* Before PrepareForBuilding, so the rebuild requests these plants raise are consumed by this build */
+                    lock (_blocksLock) Landscape.PlaceLodPlants(_regionCache);
                 PrepareForBuilding();
                 allocator = new ResizableHeapAllocator(Allocator.Megabyte * 128, Allocator.Megabyte * 16);
                 SetupCollider(allocator, buildingLod);

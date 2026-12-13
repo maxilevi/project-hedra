@@ -13,6 +13,8 @@ namespace Hedra.Engine.PlantSystem
             _cloudDesign = new CloudDesign();
         }
 
+        public override bool PlacesLodAffectedPlants => false;
+
         public override PlantDesign GetDesign(Vector3 Position, Chunk UnderChunk, Random Rng)
         {
             return _cloudDesign;

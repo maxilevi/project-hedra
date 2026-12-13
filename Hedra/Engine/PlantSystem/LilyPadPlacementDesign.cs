@@ -10,6 +10,8 @@ namespace Hedra.Engine.PlantSystem
         private readonly PlantDesign _lilyPadDesign = new LilyPadDesign();
         public override bool CanBePlacedOnWater => true;
 
+        public override bool PlacesLodAffectedPlants => false;
+
         public override PlantDesign GetDesign(Vector3 Position, Chunk UnderChunk, Random Rng)
         {
             return _lilyPadDesign;

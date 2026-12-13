@@ -788,7 +788,7 @@ namespace Hedra.Engine.BiomeSystem
             return Type != BlockType.Air && Type != BlockType.Water && Type != BlockType.Seafloor;
         }
 
-        protected override unsafe void PlaceEnvironment(RegionCache Cache)
+        protected override unsafe void PlaceEnvironment(RegionCache Cache, bool LodAffected)
         {
             // Plants release their temporary mesh before the next placement.
             // Reuse one scratch arena instead of zeroing 256 KB for every column.
@@ -815,7 +815,8 @@ namespace Hedra.Engine.BiomeSystem
                     var samplingPosition = new Vector3(Parent.OffsetX + x * Chunk.BlockSize, Y - 1,
                         Parent.OffsetZ + z * Chunk.BlockSize);
                     var region = Cache.GetRegion(samplingPosition);
-                    DoEnvironmentPlacements(allocator, samplingPosition, noWeedZone, region, IsWaterPlacement, appearances);
+                    DoEnvironmentPlacements(allocator, samplingPosition, noWeedZone, region, IsWaterPlacement, appearances,
+                        LodAffected);
                 }
 
                 Sample(groundY, false);
@@ -897,11 +898,12 @@ namespace Hedra.Engine.BiomeSystem
         }
 
         private void DoEnvironmentPlacements(IAllocator Allocator, Vector3 Position, bool HideEnvironment, Region Biome,
-            bool IsWaterPlacement, PlantAppearanceCache Appearances)
+            bool IsWaterPlacement, PlantAppearanceCache Appearances, bool LodAffected)
         {
             var designs = Biome.Environment.Designs;
             for (var i = 0; i < designs.Length; i++)
             {
+                if (designs[i].PlacesLodAffectedPlants != LodAffected) continue;
                 if (designs[i].CanBeHidden && HideEnvironment ||
                     designs[i].CanBePlacedOnWater != IsWaterPlacement) continue;
                 if (designs[i].ShouldPlace(Position, Parent))

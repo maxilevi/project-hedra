@@ -38,6 +38,9 @@ namespace Hedra.Engine.BiomeSystem
         public bool BlocksSetted { get; protected set; }
         public bool BlocksDefined { get; protected set; }
         public bool StructuresPlaced { get; protected set; }
+        /* LOD affected plants are only drawn at LOD 2 or better, so chunks generated farther away defer them */
+        public bool LodPlantsPlaced { get; private set; }
+        public const int MaxLodForPlants = 2;
         public bool FullyGenerated => StructuresPlaced && BlocksDefined;
 
         public void Dispose()
@@ -45,7 +48,7 @@ namespace Hedra.Engine.BiomeSystem
             Noise.Dispose();
         }
 
-        protected abstract void PlaceEnvironment(RegionCache Cache);
+        protected abstract void PlaceEnvironment(RegionCache Cache, bool LodAffected);
 
         protected abstract void DoTreeAndStructurePlacements(RegionCache Cache);
 
@@ -70,8 +73,35 @@ namespace Hedra.Engine.BiomeSystem
         {
             if (StructuresPlaced) throw new ArgumentException("Cannot generate a chunk multiple times");
             using (GenerationMetrics.Measure("trees")) DoTreeAndStructurePlacements(Cache);
-            using (GenerationMetrics.Measure("plants")) PlaceEnvironment(Cache);
+            using (GenerationMetrics.Measure("plants"))
+            {
+                PlacePlants(Cache, false);
+                if (Parent.Lod <= MaxLodForPlants) PlaceLodPlants(Cache);
+            }
             StructuresPlaced = true;
+        }
+
+        /* Places the deferred LOD affected plants; the caller holds the chunk's block lock. */
+        public void PlaceLodPlants(RegionCache Cache)
+        {
+            if (LodPlantsPlaced) return;
+            using (GenerationMetrics.Measure("plants_lod")) PlacePlants(Cache, true);
+            LodPlantsPlaced = true;
+        }
+
+        private void PlacePlants(RegionCache Cache, bool LodAffected)
+        {
+            /* Each pass uses its own seeded generator so the result does not depend on when the pass runs */
+            var previous = RandomGen;
+            RandomGen = new Random(Unique.GenerateSeed(new Vector2(OffsetX, OffsetZ)) ^ (LodAffected ? 0x2545F491 : 0x68E31DA4));
+            try
+            {
+                PlaceEnvironment(Cache, LodAffected);
+            }
+            finally
+            {
+                RandomGen = previous;
+            }
         }
 
         private void CheckForNearbyStructures()
