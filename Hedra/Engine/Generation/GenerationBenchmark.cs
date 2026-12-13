@@ -49,6 +49,7 @@ namespace Hedra.Engine.Generation
             {
                 _started = true;
                 GenerationMetrics.Reset();
+                LogMemory("GEN_MEMORY_START");
                 Clock.Start();
                 GameManager.LoadCharacter(DataManager.LoadPlayer(CharacterPath));
                 _position = LocalPlayer.Instance.Position;
@@ -92,7 +93,8 @@ namespace Hedra.Engine.Generation
             if (Clock.Elapsed.TotalSeconds - _lastReport >= 5)
             {
                 _lastReport = Clock.Elapsed.TotalSeconds;
-                Log.WriteLine($"GEN_PROGRESS elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} generated={generated} uploaded={ready} targets={Targets.Count} blocks_queued={World.Builder.BlockQueueCount} meshes_queued={World.Builder.MeshQueueCount}");
+                Log.WriteLine($"GEN_PROGRESS elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} generated={generated} uploaded={ready} targets={Targets.Count} blocks_queued={World.Builder.BlockQueueCount} meshes_queued={World.Builder.MeshQueueCount} uploads_queued={DistributedExecuter.Pending}");
+                LogMemory("GEN_MEMORY");
             }
 
             var structuresReady = World.Builder.PendingStructureBuilds == 0 &&
@@ -103,9 +105,21 @@ namespace Hedra.Engine.Generation
                 Clock.Stop();
                 Log.WriteLine($"GEN_RESULT status={(ready == Targets.Count && structuresReady ? "complete" : "timeout")} elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} seed={World.Seed} uploaded={ready} targets={Targets.Count} structures_ready={structuresReady}");
                 GenerationMetrics.Report();
+                LogMemory("GEN_MEMORY_RESULT");
                 HoldClock.Start();
                 if (HoldSeconds == 0) Engine.Program.GameWindow.Close();
             }
+        }
+
+        private static void LogMemory(string Label)
+        {
+            var info = GC.GetGCMemoryInfo();
+            var chunks = World.Chunks;
+            var expanded = chunks.Count(C => !C.IsCompressed);
+            Log.WriteLine($"{Label} working_set_mb={Environment.WorkingSet / 1048576} managed_heap_mb={GC.GetTotalMemory(false) / 1048576} " +
+                          $"gc_committed_mb={info.TotalCommittedBytes / 1048576} gc_heap_mb={info.HeapSizeBytes / 1048576} " +
+                          $"gen0={GC.CollectionCount(0)} gen1={GC.CollectionCount(1)} gen2={GC.CollectionCount(2)} " +
+                          $"chunks={chunks.Count} expanded_block_arrays={expanded} block_arrays_mb={expanded * Chunk.BoundsX * Chunk.BoundsY * Chunk.BoundsZ * 2 / 1048576}");
         }
 
         private static bool IsReady(Chunk Chunk) => Chunk != null && !Chunk.Disposed && Chunk.IsGenerated

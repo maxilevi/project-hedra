@@ -286,7 +286,11 @@ namespace Hedra.Engine.Loader
                 if (_profileClock.Elapsed.TotalSeconds >= 5)
                 {
                     var msPerTick = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                    Log.WriteLine($"PERF fps={_profileRenderCount / _profileClock.Elapsed.TotalSeconds:F1} render_ms={_profileRenderTicks * msPerTick / _profileRenderCount:F2} update_ms={_profileUpdateTicks * msPerTick / Math.Max(1, _profileUpdateCount):F2} menu={GameManager.InStartMenu}");
+                    var frameMs = _profileClock.Elapsed.TotalMilliseconds / _profileRenderCount;
+                    var renderMs = _profileRenderTicks * msPerTick / _profileRenderCount;
+                    // Time per frame spent outside our update and render code: buffer swap/present and window events.
+                    var outsideMs = frameMs - renderMs - _profileUpdateTicks * msPerTick / _profileRenderCount;
+                    Log.WriteLine($"PERF fps={_profileRenderCount / _profileClock.Elapsed.TotalSeconds:F1} render_ms={renderMs:F2} update_ms={_profileUpdateTicks * msPerTick / Math.Max(1, _profileUpdateCount):F2} outside_ms={outsideMs:F2} menu={GameManager.InStartMenu}");
                     _profileClock.Restart();
                     _profileRenderTicks = _profileUpdateTicks = 0;
                     _profileRenderCount = _profileUpdateCount = 0;
