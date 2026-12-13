@@ -20,6 +20,9 @@ namespace Hedra.Engine.Generation
         private static readonly Stopwatch HoldClock = new();
         private static readonly int HoldSeconds = int.TryParse(Environment.GetEnvironmentVariable("HEDRA_GENERATION_HOLD_SECONDS"), out var seconds)
             ? Math.Max(0, seconds) : 0;
+        // Optional folder for one frame capture during the hold, to check rendering changes visually.
+        private static readonly string ScreenshotFolder = Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_SCREENSHOT");
+        private static bool _screenshotTaken;
         private static readonly List<Vector2> Targets = new();
         private static Vector3 _position;
         private static double _lastReport;
@@ -33,6 +36,12 @@ namespace Hedra.Engine.Generation
             if (!Enabled) return;
             if (_finished)
             {
+                if (!_screenshotTaken && !string.IsNullOrEmpty(ScreenshotFolder) && HoldClock.Elapsed.TotalSeconds >= Math.Min(10, HoldSeconds / 2.0))
+                {
+                    _screenshotTaken = true;
+                    System.IO.Directory.CreateDirectory(ScreenshotFolder);
+                    Log.WriteLine($"GEN_SCREENSHOT file={Recorder.SaveScreenshot(ScreenshotFolder.TrimEnd('/') + "/")}");
+                }
                 if (HoldClock.Elapsed.TotalSeconds >= HoldSeconds) Engine.Program.GameWindow.Close();
                 return;
             }
