@@ -24,6 +24,8 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
         private readonly object _lock;
         private readonly SharedWorkerPool _pool;
         private readonly PriorityQueue<Chunk, float> _queue;
+        private readonly HashSet<Chunk> _inFlight;
+        private Vector3 _priorityOrigin;
         private long _accumTicks;
         private long _workItems;
 
@@ -33,6 +35,7 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
             _lock = new object();
             _queue = new PriorityQueue<Chunk, float>();
             _hashQueue = new HashSet<Chunk>();
+            _inFlight = new HashSet<Chunk>();
             _closest = new ChunkComparer();
         }
 
@@ -46,12 +49,34 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
         {
         }
 
+        private static Vector3 PlayerPosition => GameManager.Player?.Position ?? Vector3.Zero;
+
+        /* Horizontal distance from the player to the chunk's centre */
+        private static float Priority(Chunk Chunk, Vector3 Origin)
+        {
+            var center = Chunk.Position + new Vector3(Chunk.Width * .5f, 0, Chunk.Width * .5f);
+            return Vector2.Distance(new Vector2(Origin.X, Origin.Z), new Vector2(center.X, center.Z));
+        }
+
+        /* Priorities are fixed on enqueue; re-sort once the player has moved a chunk away from where they were taken */
+        private void ReprioritizeIfMoved()
+        {
+            var origin = PlayerPosition;
+            if (Vector3.DistanceSquared(origin, _priorityOrigin) < Chunk.Width * Chunk.Width) return;
+            _priorityOrigin = origin;
+            _queue.Clear();
+            foreach (var chunk in _hashQueue)
+                if (!_inFlight.Contains(chunk)) _queue.Enqueue(chunk, Priority(chunk, origin));
+        }
+
         private Chunk GetFirstClosest()
         {
+            ReprioritizeIfMoved();
             while (_queue.Count > 0)
             {
                 var chunk = _queue.Dequeue();
-                if (_hashQueue.Contains(chunk)) return chunk;
+                /* Skip stale entries (removed, or re-added while queued) and chunks already being worked on */
+                if (_hashQueue.Contains(chunk) && !_inFlight.Contains(chunk)) return chunk;
             }
             return null;
         }
@@ -74,6 +99,7 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
                     _hashQueue.Remove(chunk);
                     return true;
                 }
+                _inFlight.Add(chunk);
             }
 
             var result = _pool.Work(this, Type, delegate
@@ -98,13 +124,15 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
                 lock (_lock)
                 {
                     _hashQueue.Remove(chunk);
+                    _inFlight.Remove(chunk);
                 }
             });
             if (!result)
             {
                 lock (_lock)
                 {
-                    _queue.Enqueue(chunk, Vector3.Distance(GameManager.Player?.Position ?? Vector3.Zero, chunk.Position));
+                    _inFlight.Remove(chunk);
+                    _queue.Enqueue(chunk, Priority(chunk, _priorityOrigin));
                 }
             }
             return result;
@@ -117,7 +145,7 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
             lock (_lock)
             {
                 if (Chunk == null || Chunk.Disposed || _hashQueue.Contains(Chunk)) return;
-                _queue.Enqueue(Chunk, Vector3.Distance(GameManager.Player?.Position ?? Vector3.Zero, Chunk.Position));
+                _queue.Enqueue(Chunk, Priority(Chunk, _priorityOrigin));
                 _hashQueue.Add(Chunk);
             }
         }
@@ -138,6 +166,7 @@ namespace Hedra.Engine.Generation.ChunkSystem.Builders
             {
                 _queue.Clear();
                 _hashQueue.Clear();
+                _inFlight.Clear();
             }
             ResetProfile();
         }
