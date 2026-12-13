@@ -110,6 +110,10 @@ namespace Hedra.Engine.Rendering.UI
             LeftArrow?.Dispose();
             RightArrow?.Dispose();
             CurrentValue?.Dispose();
+            // CurrentValue only borrows the option translations; the chooser owns them.
+            if (Options != null)
+                foreach (var option in Options)
+                    option.Dispose();
         }
 
         private void Initialize(Vector2 Position, Vector2 Scale, Translation Translation, Color C, Font F,
@@ -122,7 +126,7 @@ namespace Hedra.Engine.Rendering.UI
             var longestValue = Options.FirstOrDefault(T => T.Get().Length == max);
 
 
-            var prevCurrentValue = new GUIText(longestValue, Position, Color.Transparent, F);
+            var prevCurrentValue = new GUIText(Translation.Default(longestValue.Get()), Position, Color.Transparent, F);
             var prevRightArrow = new Button(Position, Scale, LeftArrowString, Color.Transparent, F);
             var prevLeftArrow = new Button(Position, Scale, RightArrowString, Color.Transparent, F);
 
@@ -138,7 +142,7 @@ namespace Hedra.Engine.Rendering.UI
 
                 Translation.LanguageChanged += delegate { LeftArrow.Position = Place(); };
                 LeftArrow = new Button(Place(), Scale, LeftArrowString, C, F);
-                CurrentValue = new GUIText(longestValue,
+                CurrentValue = new GUIText(Translation.Default(longestValue.Get()),
                     LeftArrow.Position + new Vector2(LeftArrow.Scale.X + prevCurrentValue.Scale.X, 0), C, F);
                 RightArrow =
                     new Button(CurrentValue.Position + new Vector2(CurrentValue.Scale.X + prevRightArrow.Scale.X, 0),
@@ -148,7 +152,7 @@ namespace Hedra.Engine.Rendering.UI
             {
                 Text = new GUIText(Translation, Position + new Vector2(0, prevCurrentValue.Scale.Y * 1.5f), C, F);
 
-                CurrentValue = new GUIText(longestValue, Position, C, F);
+                CurrentValue = new GUIText(Translation.Default(longestValue.Get()), Position, C, F);
                 LeftArrow = new Button(Position - new Vector2(prevLeftArrow.Scale.X + CurrentValue.Scale.X, 0), Scale,
                     LeftArrowString, C, F);
                 RightArrow =
@@ -184,7 +188,7 @@ namespace Hedra.Engine.Rendering.UI
             if (Index == -1)
                 Index = Options.Length - 1;
 
-            CurrentValue.SetTranslation(Options[Index]);
+            CurrentValue.SetTranslation(Options[Index], Owned: false);
         }
     }
 }

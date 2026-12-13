@@ -100,6 +100,13 @@ void main()
         return;
     }
 
+    // Particles, lines, outlines and SSAO-exempt meshes write a zero normal;
+    // normalize(vec3(0)) is NaN and would poison the whole kernel.
+    if (dot(normalSample.rgb, normalSample.rgb) < 0.000000000001) {
+        Color = vec4(1.0);
+        return;
+    }
+
     vec3 normal = normalize(normalSample.rgb);
     vec2 scale = vec2(textureSize(Position1, 0)) / vec2(4.0, 4.0);
     vec3 randomVec = texture(Random3, TexCoords * scale).xyz * vec3(2.0, 2.0, 1.0) - vec3(1.0, 1.0, 0.0);

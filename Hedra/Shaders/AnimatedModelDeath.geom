@@ -27,13 +27,14 @@ out vec4 pass_topColor;
 out vec4 pass_coords;
 
 uniform mat4 projectionViewMatrix;
-uniform mat4 viewMatrix;
 uniform float disposeTime;
 
 void main()
 {
-    vec3 ab = gl_in[1].gl_Position.xyz - gl_in[0].gl_Position.xyz;
-    vec3 ac = gl_in[2].gl_Position.xyz - gl_in[0].gl_Position.xyz;
+    // Face normal in world space: gl_Position is clip space, where a cross
+    // product does not give a meaningful direction.
+    vec3 ab = pass_positions[1] - pass_positions[0];
+    vec3 ac = pass_positions[2] - pass_positions[0];
 
     vec3 faceNormal = normalize(cross(ac, ab));
 
@@ -44,7 +45,9 @@ void main()
 
         pass_color = vec4(pass_colors[i].xyz, 1.0 - disposeTime);
         pass_normal = pass_normals[i];
-        pass_position = (viewMatrix * vec4(pass_positions[i], 1.0) + addon).xyz;
+        // World space, like AnimatedModel.vert: the fragment shader applies
+        // _modelViewMatrix itself when writing the G-buffer.
+        pass_position = pass_positions[i] + addon.xyz;
         
         pass_height = pass_heights[i];
         base_vertex_position = base_vertex_positions[i];

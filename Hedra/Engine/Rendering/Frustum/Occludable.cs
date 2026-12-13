@@ -38,6 +38,8 @@ namespace Hedra.Engine.Rendering.Frustum
 
         private static Shader Passthrough { get; }
 
+        private bool _discardPendingResult;
+
         public bool Occluded
         {
             get => _occluded && GameSettings.OcclusionCulling;
@@ -60,6 +62,9 @@ namespace Hedra.Engine.Rendering.Frustum
             if (IsFrustumInsideBox())
             {
                 Occluded = false;
+                // A query issued before the camera entered the box is stale by the time
+                // the camera leaves; do not let it hide the object on exit.
+                if (_state == OcclusionState.Waiting) _discardPendingResult = true;
                 return;
             }
 
@@ -73,8 +78,17 @@ namespace Hedra.Engine.Rendering.Frustum
             if (isAvailable != 0)
             {
                 Renderer.GetQueryObject(_occlusionQueryId, GetQueryObjectParam.QueryResult, out var passed);
-                _state = passed != 0 ? OcclusionState.Visible : OcclusionState.Hidden;
-                Occluded = _state == OcclusionState.Hidden;
+                if (_discardPendingResult)
+                {
+                    // Consume the stale result and immediately issue a fresh query.
+                    _discardPendingResult = false;
+                    _state = OcclusionState.Visible;
+                }
+                else
+                {
+                    _state = passed != 0 ? OcclusionState.Visible : OcclusionState.Hidden;
+                    Occluded = _state == OcclusionState.Hidden;
+                }
             }
 
             if (_state != OcclusionState.Waiting && !GameSettings.LockFrustum)

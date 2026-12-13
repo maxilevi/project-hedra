@@ -88,10 +88,12 @@ namespace Hedra.Rendering.UI
         {
             base.Dispose();
             EventDispatcher.UnregisterKeyDown(this);
+            EventDispatcher.UnregisterCharWritten(this);
             DrawManager.UIRenderer.Remove(_caret);
             UpdateManager.Remove(this);
             _textBar?.Dispose();
             _caret?.Dispose();
+            _focusButton?.Dispose();
         }
 
         private void OnKeyDown(object Sender, KeyEventArgs EventArgs)

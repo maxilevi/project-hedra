@@ -72,15 +72,17 @@ namespace Hedra.Engine.Rendering.Animation.ColladaParser
 
         private int[] GetEffectiveJointsCounts(XmlNode weightsDataNode)
         {
-            var rawData = weightsDataNode["vcount"].InnerText.Split(' ');
-            var counts = new int[rawData.Length - 1];
-            for (var i = 0; i < rawData.Length - 1; i++) counts[i] = int.Parse(rawData[i]);
+            // Exporters may or may not end the list with whitespace; dropping the last
+            // token unconditionally lost the final vertex's skin data when they did not.
+            var rawData = weightsDataNode["vcount"].InnerText.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            var counts = new int[rawData.Length];
+            for (var i = 0; i < rawData.Length; i++) counts[i] = int.Parse(rawData[i]);
             return counts;
         }
 
         private List<VertexSkinData> GetSkinData(XmlNode weightsDataNode, int[] counts, float[] weights)
         {
-            var rawData = weightsDataNode["v"].InnerText.Split(' ');
+            var rawData = weightsDataNode["v"].InnerText.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             var SkinningData = new List<VertexSkinData>();
             var pointer = 0;
             for (var k = 0; k < counts.Length; k++)

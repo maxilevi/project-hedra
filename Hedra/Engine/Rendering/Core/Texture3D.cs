@@ -37,7 +37,13 @@ namespace Hedra.Engine.Rendering.Core
 
         public void Dispose()
         {
-            TextureRegistry.Remove(Id);
+            if (_disposed) return;
+            _disposed = true;
+            // Procedural textures are never registered in the path cache, so
+            // TextureRegistry.Remove would be a no-op and leak the GL texture.
+            TextureRegistry.DeleteOwned(Id);
         }
+
+        private bool _disposed;
     }
 }

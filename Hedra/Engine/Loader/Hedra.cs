@@ -207,6 +207,7 @@ namespace Hedra.Engine.Loader
             // Asset loading and a suspended window must not become minutes of
             // fixed-step simulation before the first playable frame.
             var frameTime = _hasUpdatedGameplay ? Math.Min(Delta, 0.1) : Physics.Timestep;
+            var simulatedDelta = frameTime;
             _hasUpdatedGameplay = true;
             while (frameTime > 0f)
             {
@@ -220,18 +221,25 @@ namespace Hedra.Engine.Loader
                 using (GenerationMetrics.Measure("frame_commands")) BackgroundUpdater.UpdateCommands();
                 //BackgroundUpdater.Dispatch();
                 using (GenerationMetrics.Measure("frame_world")) World.Update();
-                SoundPlayer.Update(LocalPlayer.Instance.Position);
-                SoundtrackManager.Update();
-                if (!GenerationBenchmark.Enabled) AutosaveManager.Update();
-                using (GenerationMetrics.Measure("frame_executer")) Executer.Update();
-                using (GenerationMetrics.Measure("frame_uploads")) DistributedExecuter.Update();
-                Network.Instance.Update();
-                LocalPlayer.Instance.Loader.Dispatch();
                 frameTime -= delta;
             }
 
-            Time.Set(Delta);
+            // Render code, animation and per-frame services must see the time the
+            // simulation actually advanced. After a hitch the raw Delta can be seconds
+            // while physics only stepped the clamped 0.1s.
+            Time.Set(simulatedDelta);
             Time.IncrementFrame(Delta);
+
+            // Per-frame services run once per rendered frame, not once per physics
+            // substep; otherwise their work multiplies on exactly the frames that are
+            // already slow.
+            SoundPlayer.Update(LocalPlayer.Instance.Position);
+            SoundtrackManager.Update();
+            if (!GenerationBenchmark.Enabled) AutosaveManager.Update();
+            using (GenerationMetrics.Measure("frame_executer")) Executer.Update();
+            using (GenerationMetrics.Measure("frame_uploads")) DistributedExecuter.Update();
+            Network.Instance.Update();
+            LocalPlayer.Instance.Loader.Dispatch();
 
             // Utils.RNG is not thread safe so it might break itself
             // Here is the autofix because thread-safety is for loosers
@@ -312,9 +320,11 @@ namespace Hedra.Engine.Loader
 
         protected override void Unload()
         {
-            FrameGpuProfiler.Dispose();
-            AssetManager.Dispose();
+            // While the splash is up the loader thread still owns the GL context and is
+            // reading assets; disposing them underneath it crashes the loader. The
+            // process is exiting, so let the OS reclaim them instead.
             if (!_splashScreen.FinishedLoading) return;
+            FrameGpuProfiler.Dispose();
             if (!GenerationBenchmark.Enabled)
             {
                 GameSettings.Save($"{AssetManager.AppData}/settings.cfg");
@@ -324,6 +334,7 @@ namespace Hedra.Engine.Loader
             DrawManager.Dispose();
             SkyResources.Dispose();
             InventoryItemRenderer.Dispose();
+            AssetManager.Dispose();
         }
 
         private static float GetShadingVersion(string GLVersion)

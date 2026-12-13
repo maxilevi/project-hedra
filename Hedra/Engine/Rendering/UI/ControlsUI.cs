@@ -85,6 +85,12 @@ namespace Hedra.Engine.Rendering.UI
             Controls.OnControlsChanged += FillMappings;
             FillMappings();
             EventDispatcher.RegisterKeyDown(this, OnKeyDown);
+            // Closing the panel while a slot is waiting for a key must cancel the
+            // rebind; otherwise the next in-game key press is swallowed and remapped.
+            OnPanelStateChange += (_, State) =>
+            {
+                if (State == PanelState.Disabled && _currentSelected != -1) Reset();
+            };
         }
 
         private void SetButtonParameters(Button Background, GUIText Text, bool AddClickEvent = true)
@@ -144,7 +150,7 @@ namespace Hedra.Engine.Rendering.UI
 
         private void OnKeyDown(object Sender, KeyEventArgs Args)
         {
-            if (_currentSelected == -1) return;
+            if (_currentSelected == -1 || !Enabled) return;
             if (CanUseKey(_controlMapKeys[_currentSelected], Args.Key, out var conflictName))
             {
                 Controls.UpdateMapping(_controlMapKeys[_currentSelected], Args.Key);
@@ -155,7 +161,7 @@ namespace Hedra.Engine.Rendering.UI
                 var index = Array.IndexOf(_controlMapKeys, conflictName);
                 _keys[index].TextColor = Color.Red;
                 TaskScheduler.After(.5f, () => _keys[index].TextColor = Color.White);
-                GameManager.Player.MessageDispatcher.ShowNotification(Translations.Get("key_already_used", Args.Key),
+                GameManager.Player?.MessageDispatcher.ShowNotification(Translations.Get("key_already_used", Args.Key),
                     Color.DarkRed, 1f);
             }
 

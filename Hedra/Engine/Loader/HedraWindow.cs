@@ -19,6 +19,26 @@ namespace Hedra.Engine.Loader
     {
 
         private Vector2D<int> _windowedSize;
+        private long _framebufferSize;
+
+        /// <summary>
+        ///     Latest framebuffer size reported by the window system. Safe to read from the
+        ///     loader thread (the splash screen draws before RenderFrame starts tracking
+        ///     GameSettings.DeviceWidth/Height), unlike querying GLFW off the main thread.
+        /// </summary>
+        public Vector2D<int> LatestFramebufferSize
+        {
+            get
+            {
+                var packed = Interlocked.Read(ref _framebufferSize);
+                return new Vector2D<int>((int)(packed >> 32), (int)(packed & 0xFFFFFFFF));
+            }
+        }
+
+        private void StoreFramebufferSize(Vector2D<int> Size)
+        {
+            Interlocked.Exchange(ref _framebufferSize, ((long)Size.X << 32) | (uint)Size.Y);
+        }
         private Vector2D<int> _windowedPosition;
         private readonly HashSet<Key> _pressedKeys = new HashSet<Key>();
         private readonly HashSet<MouseButton> _pressedButtons = new HashSet<MouseButton>();
@@ -41,7 +61,12 @@ namespace Hedra.Engine.Loader
                 WindowState = WindowState.Normal,
             };
             Window = Monitor.CreateWindow(options);
-            Window.Load += Load;
+            Window.Load += () =>
+            {
+                StoreFramebufferSize(Window.FramebufferSize);
+                Load();
+            };
+            Window.FramebufferResize += StoreFramebufferSize;
             Window.Render += RenderFrame;
             Window.Update += UpdateFrame;
             Window.Resize += size =>

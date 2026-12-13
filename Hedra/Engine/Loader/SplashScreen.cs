@@ -55,7 +55,14 @@ namespace Hedra.Engine.Loader
 
         public void Draw()
         {
-            Renderer.Viewport(0, 0, GameSettings.DeviceWidth, GameSettings.DeviceHeight);
+            // DeviceWidth/Height are only refreshed by RenderFrame, which does not run
+            // until loading finishes; a fullscreen switch during loading would otherwise
+            // leave the splash drawn into the old, smaller rectangle.
+            var size = (Program.GameWindow as HedraWindow)?.LatestFramebufferSize ?? default;
+            if (size.X > 0 && size.Y > 0)
+                Renderer.Viewport(0, 0, size.X, size.Y);
+            else
+                Renderer.Viewport(0, 0, GameSettings.DeviceWidth, GameSettings.DeviceHeight);
             DrawManager.UIRenderer.Draw(_studioBackground);
             
             _loadingText.Text = GetText();

@@ -109,6 +109,8 @@ namespace Hedra.Engine.Rendering
 
         public static void PrepareShadowMatrix()
         {
+            // Cull with this frame's light view; ShadowRenderer.Bind runs later in the frame.
+            ShadowRenderer.UpdateMatrices();
             Culling.Frustum.SetMatrices(ShadowRenderer.DepthProj, ShadowRenderer.DepthView);
         }
 

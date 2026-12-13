@@ -21,4 +21,6 @@ float simple_apply_shadows(vec4 pass_coords, float shadow_bias)
         shadow /= samples;
         return 1.0 - shadow * shadow_multiplier * pass_coords.w;
     }
+    // Outside the shadow map's depth range: fully lit.
+    return 1.0;
 }

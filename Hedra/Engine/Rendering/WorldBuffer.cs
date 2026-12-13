@@ -238,7 +238,7 @@ namespace Hedra.Engine.Rendering
                 Indices.ObjectMap.Sort(MemoryEntry.Compare);
                 for (var i = 0; i < Indices.ObjectMap.Count; i++)
                 {
-                    if (i == 0 && Indices.ObjectMap[i].Offset > SizeInBytes)
+                    if (i == 0 && Indices.ObjectMap[i].Offset >= SizeInBytes)
                     {
                         Offset = 0;
                         break;
