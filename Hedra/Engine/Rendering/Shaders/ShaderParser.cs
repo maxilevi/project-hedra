@@ -25,7 +25,7 @@ namespace Hedra.Engine.Rendering.Shaders
         public static string ProcessSource(string Source)
         {
             if (Source == null) return null;
-            var matches = Regex.Matches(Source, @"(!\s*include\s*<\s*""([a-zA-Z\/\.]+)""\s*>)").ToArray();
+            var matches = Regex.Matches(Source, @"(!\s*include\s*<\s*""([\w\/\.\-]+)""\s*>)").ToArray();
             for (var i = 0; i < matches.Length; i++)
             {
                 var statement = matches[i].Groups[1].Value;
@@ -45,14 +45,14 @@ namespace Hedra.Engine.Rendering.Shaders
         public int GetVersionNumber()
         {
             var firstMatch = Regex.Match(Source, @"\s*#\s*version\s+(\d+)\s+");
-            return int.Parse(firstMatch.Value);
+            return int.Parse(firstMatch.Groups[1].Value);
         }
 
         public UniformArray[] ParseUniformArrays(int ShaderId)
         {
             var mappings = new List<UniformArray>();
             var matches = Regex
-                .Matches(Source, @"\buniform\s+([a-zA-Z0-9]+)\s+([a-zA-Z0-9]+)\s*\[\s*(\d+|[a-zA-Z_]+)\s*\]").ToArray();
+                .Matches(Source, @"\buniform\s+([a-zA-Z0-9_]+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\[\s*(\d+|[a-zA-Z_][a-zA-Z0-9_]*)\s*\]").ToArray();
             for (var i = 0; i < matches.Length; i++)
             {
                 if ((matches[i].Groups.Count - 1) % 3 != 0)

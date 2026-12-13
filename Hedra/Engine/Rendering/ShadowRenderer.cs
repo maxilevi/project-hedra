@@ -55,11 +55,12 @@ namespace Hedra.Engine.Rendering
             }
         }
 
-        public static void Bind()
+        /// <summary>
+        ///     Recomputes the light view for this frame. Called before shadow culling so the
+        ///     cull frustum and the shadow pass use the same matrices.
+        /// </summary>
+        public static void UpdateMatrices()
         {
-            _prevFbo = Renderer.FBOBound;
-            ShadowFbo.Bind();
-
             var position = GameManager.Player.View.CameraEyePosition.Xz().ToVector3() +
                            Vector3.UnitY * (GameManager.Player.Position.Y + 512);
             var normalizedLight = new Vector3(LightPosition.X, LightPosition.Y, LightPosition.Z).NormalizedFast();
@@ -71,6 +72,14 @@ namespace Hedra.Engine.Rendering
 
             DepthView = Matrix4x4.CreateLookAt(normalizedLight + position, position, Vector3.UnitY);
             ShadowMvp = DepthView * DepthProj;
+        }
+
+        public static void Bind()
+        {
+            _prevFbo = Renderer.FBOBound;
+            ShadowFbo.Bind();
+
+            UpdateMatrices();
 
             Shader.Bind();
             Shader["Time"] = Time.AccumulatedFrameTime;

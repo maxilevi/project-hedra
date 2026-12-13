@@ -134,7 +134,7 @@ namespace Hedra.Engine.Rendering.Core
         /// <summary>
         ///     Deletes all the data from the video card. It is automatically called at the end of the program.
         /// </summary>
-        public void Dispose()
+        public override void Dispose()
         {
             if (_disposed) return;
             base.Dispose();

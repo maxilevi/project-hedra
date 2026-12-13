@@ -25,7 +25,6 @@ out vec3 toCamera;
 out vec3 pass_fromLightVector;
 out vec3 pass_lightColour;
 
-out vec3 pass_diffuse;
 out vec3 pass_specular;
 
 layout(std140) uniform FogSettings {
@@ -67,5 +66,4 @@ void main()
     pass_clipSpace = gl_Position;
     pass_normal = InNormal;
     pass_vertex = vertex.xyz;
-    pass_diffuse = diffuse(toLightVector, InNormal, max(LightColor, vec3(.1))).xyz + diffuse(toLightVector, InNormal, calculate_lights(LightColor, vertex.xyz, 2.25)).xyz;
 }

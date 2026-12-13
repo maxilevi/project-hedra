@@ -29,6 +29,8 @@ namespace Hedra.Rendering.UI
         private Vector2 _temporalPosition;
         private string _text;
         private Translation _translation;
+        private bool _ownsTranslation;
+        private bool _disposed;
 
         public GUIText(Translation Translation, Vector2 Position, Color TextColor, Font TextFont)
         {
@@ -125,6 +127,9 @@ namespace Hedra.Rendering.UI
 
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
+            ReleaseTranslation();
             if (UIText == null) return;
             TextCache.Remove(UIText.TextureId);
             UIText.Dispose();
@@ -164,6 +169,7 @@ namespace Hedra.Rendering.UI
 
         public void UpdateText()
         {
+            if (_disposed) return;
             var obj = BuildBitmap(Text, TextColor, TextFont, BuildTextOptions(), out var measurements);
             var previousState = UIText?.Enabled ?? false;
             if (UIText != null)
@@ -173,8 +179,9 @@ namespace Hedra.Rendering.UI
                 UIText.Dispose();
             }
 
-            UIText = new GUITexture(0, new Vector2(measurements.X / DefaultSize.X, measurements.Y / DefaultSize.Y),
+            var texture = new GUITexture(0, new Vector2(measurements.X / DefaultSize.X, measurements.Y / DefaultSize.Y),
                 _temporalPosition);
+            UIText = texture;
             UIText.UseTextureCache = false;
             DrawManager.UIRenderer.Add(UIText);
 
@@ -186,11 +193,16 @@ namespace Hedra.Rendering.UI
                 var text = Text;
                 var font = TextFont;
                 var color = TextColor;
+                var options = BuildTextOptions();
                 var t = new StackTrace();
 
                 void UpdateTexture()
                 {
-                    UIText.TextureId = TextCache.UseOrCreate(text, font, color, obj, t);
+                    // This may run later on the render thread. Only fill the texture it
+                    // was built for; if that texture was replaced or the text disposed in
+                    // the meantime, taking a cache reference would leak it.
+                    if (!_disposed && ReferenceEquals(UIText, texture))
+                        texture.TextureId = TextCache.UseOrCreate(text, font, color, options, obj, t);
                     obj.Bitmap.Dispose();
                 }
 
@@ -215,12 +227,30 @@ namespace Hedra.Rendering.UI
             };
         }
 
-        public void SetTranslation(Translation Translation)
+        /// <param name="Owned">
+        ///     When true this text disposes the translation once it is replaced or the text is disposed.
+        ///     Pass false for translations shared with other objects (e.g. an option list).
+        /// </param>
+        public void SetTranslation(Translation Translation, bool Owned = true)
         {
-            _translation?.Dispose();
+            ReleaseTranslation();
             _translation = Translation;
-            Translation.LanguageChanged += delegate { Text = Translation.Get(); };
+            _ownsTranslation = Owned;
+            Translation.LanguageChanged += OnLanguageChanged;
             Text = Translation.Get();
+        }
+
+        private void OnLanguageChanged()
+        {
+            Text = _translation.Get();
+        }
+
+        private void ReleaseTranslation()
+        {
+            if (_translation == null) return;
+            _translation.LanguageChanged -= OnLanguageChanged;
+            if (_ownsTranslation) _translation.Dispose();
+            _translation = null;
         }
     }
 

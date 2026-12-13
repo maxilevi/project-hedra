@@ -53,11 +53,15 @@ namespace Hedra.Engine.Generation
         {
             private readonly object _timing;
             private readonly long _start;
+            private readonly int _gen2;
+            private readonly int _gen0;
 
             internal Scope(object Timing)
             {
                 _timing = Timing;
                 _start = Timing == null ? 0 : Stopwatch.GetTimestamp();
+                _gen2 = Timing == null ? 0 : GC.CollectionCount(2);
+                _gen0 = Timing == null ? 0 : GC.CollectionCount(0);
             }
 
             public void Dispose()
@@ -66,8 +70,10 @@ namespace Hedra.Engine.Generation
                 var elapsed = Stopwatch.GetTimestamp() - _start;
                 Interlocked.Add(ref timing.Ticks, elapsed);
                 Interlocked.Increment(ref timing.Count);
-                if (elapsed > Stopwatch.Frequency / 10 && timing.Name.StartsWith("frame_"))
-                    Log.WriteLine($"GEN_SLOW phase={timing.Name} elapsed_ms={elapsed * 1000.0 / Stopwatch.Frequency:F2}");
+                if (elapsed > Stopwatch.Frequency / 10 && timing.Name.StartsWith("frame_") ||
+                    elapsed > Stopwatch.Frequency / 50 && timing.Name.StartsWith("gpu_upload"))
+                    Log.WriteLine($"GEN_SLOW phase={timing.Name} elapsed_ms={elapsed * 1000.0 / Stopwatch.Frequency:F2} " +
+                                  $"gc0={GC.CollectionCount(0) - _gen0} gc2={GC.CollectionCount(2) - _gen2}");
             }
         }
     }

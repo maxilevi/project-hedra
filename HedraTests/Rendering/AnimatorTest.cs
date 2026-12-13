@@ -104,9 +104,12 @@ namespace HedraTests.Rendering
             Time.Set(.5f);
             _animator.Update();
             _animator.Update();
-            Assert.AreEqual(Matrix4x4.CreateTranslation(Vector3.UnitY * 16),
+            // The second update targets the keyframe at t=.5 (Y=2). The smoothing factor
+            // (dt * 16 = 8) is clamped to 1, so the pose lands exactly on it instead of
+            // extrapolating 8x past it.
+            Assert.AreEqual(Matrix4x4.CreateTranslation(Vector3.UnitY * 2),
                 _rootJoint.AnimatedTransform);
-            Assert.AreEqual(Matrix4x4.CreateTranslation(Vector3.UnitY * 16 + Vector3.UnitX * 16),
+            Assert.AreEqual(Matrix4x4.CreateTranslation(Vector3.UnitY * 2 + Vector3.UnitX * 2),
                 _rootJoint.GetChild("Chest").AnimatedTransform);
         }
     }

@@ -84,10 +84,8 @@ namespace Hedra.Engine.Rendering.Core
 {
     public class GLProvider : IGLProvider, IMatrixArrayGLProvider
     {
-        private Vector4 _requestedClearColor;
         private Vector4 _clearColor;
         private bool _clearColorKnown;
-        private bool _requestedClearColorKnown;
         private readonly GL _gl;
         internal GL NativeApi => _gl;
 
@@ -234,16 +232,11 @@ namespace Hedra.Engine.Rendering.Core
         public void ClearColor(Vector4 DrawingColor)
         {
             _gl.ClearColor(DrawingColor.X, DrawingColor.Y, DrawingColor.Z, DrawingColor.W);
-            if (!_clearColorKnown || !_requestedClearColorKnown ||
-                BitConverter.SingleToInt32Bits(_requestedClearColor.X) != BitConverter.SingleToInt32Bits(DrawingColor.X) ||
-                BitConverter.SingleToInt32Bits(_requestedClearColor.Y) != BitConverter.SingleToInt32Bits(DrawingColor.Y) ||
-                BitConverter.SingleToInt32Bits(_requestedClearColor.Z) != BitConverter.SingleToInt32Bits(DrawingColor.Z) ||
-                BitConverter.SingleToInt32Bits(_requestedClearColor.W) != BitConverter.SingleToInt32Bits(DrawingColor.W))
-            {
-                ReadClearColor();
-                _requestedClearColor = DrawingColor;
-                _requestedClearColorKnown = true;
-            }
+            // Since GL 3.0 the clear color is stored unclamped, so the value just set is
+            // exactly what GL_COLOR_CLEAR_VALUE would return. Caching it avoids a
+            // glGetFloat round-trip (a pipeline stall) whenever the sky color changes.
+            _clearColor = DrawingColor;
+            _clearColorKnown = true;
             EnsureNoErrors();
         }
 

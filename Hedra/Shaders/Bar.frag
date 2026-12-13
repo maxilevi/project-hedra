@@ -6,8 +6,6 @@ uniform vec4 Color;
 uniform sampler2D BluePrint;
 
 in vec2 UV;
-in vec2 InScale;
-in vec2 FixedPos;
 in float Gradient;
 
 const float width = 0.05;

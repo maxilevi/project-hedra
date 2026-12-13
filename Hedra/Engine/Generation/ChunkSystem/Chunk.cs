@@ -426,9 +426,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 }
 
                 using var uploadProfile = GenerationMetrics.Measure("gpu_upload");
-                var staticResult = WorldRenderer.UpdateStatic(new Vector2(OffsetX, OffsetZ), Input.StaticData);
-                var instanceResult = WorldRenderer.UpdateInstance(new Vector2(OffsetX, OffsetZ), Input.InstanceData);
-                var waterResult = WorldRenderer.UpdateWater(new Vector2(OffsetX, OffsetZ), Input.WaterData);
+                bool staticResult, instanceResult, waterResult;
+                using (GenerationMetrics.Measure("gpu_upload_static"))
+                    staticResult = WorldRenderer.UpdateStatic(new Vector2(OffsetX, OffsetZ), Input.StaticData);
+                using (GenerationMetrics.Measure("gpu_upload_instance"))
+                    instanceResult = WorldRenderer.UpdateInstance(new Vector2(OffsetX, OffsetZ), Input.InstanceData);
+                using (GenerationMetrics.Measure("gpu_upload_water"))
+                    waterResult = WorldRenderer.UpdateWater(new Vector2(OffsetX, OffsetZ), Input.WaterData);
 
                 BuildedCompletely = BuildedCompletely && instanceResult && staticResult && waterResult;
                 if (instanceResult && staticResult && waterResult) UploadedLod = BuildingLod;

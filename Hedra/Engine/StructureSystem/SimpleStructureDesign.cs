@@ -44,9 +44,13 @@ namespace Hedra.Engine.StructureSystem
             if (originalModel != null)
             {
                 using var timing = GenerationMetrics.Measure("structure_static_model");
-                var modelClone = originalModel.Clone();
-                ApplyColors(modelClone, World.BiomePool.GetAverageRegionColor(translation.ExtractTranslation()));
-                modelClone.Transform(transformation);
+                VertexData modelClone;
+                using (GenerationMetrics.Measure("structure_model_clone"))
+                    modelClone = originalModel.Clone();
+                using (GenerationMetrics.Measure("structure_model_colors"))
+                    ApplyColors(modelClone, World.BiomePool.GetAverageRegionColor(translation.ExtractTranslation()));
+                using (GenerationMetrics.Measure("structure_model_transform"))
+                    modelClone.Transform(transformation);
                 if (BakedGenerationAssets.TrySplit(originalModel, modelClone, out var parts))
                     Structure.AddStaticElement(parts, false);
                 else Structure.AddStaticElement(modelClone);
@@ -56,7 +60,8 @@ namespace Hedra.Engine.StructureSystem
                 );
             }
 
-            DoBuild(Structure, rotation, translation, rng);
+            using (GenerationMetrics.Measure("structure_design_build"))
+                DoBuild(Structure, rotation, translation, rng);
         }
 
         protected virtual void ApplyColors(VertexData Model, RegionColor Colors)

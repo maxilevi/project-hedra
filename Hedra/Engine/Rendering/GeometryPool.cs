@@ -50,9 +50,21 @@ namespace Hedra.Engine.Rendering
 
         public int AvailableMemory => TotalMemory - UsedMemory;
 
-        public int UsedMemory => ObjectMap.Count == 0
-            ? 0
-            : ObjectMap[ObjectMap.Count - 1].Offset + ObjectMap[ObjectMap.Count - 1].Length;
+        /// <summary>
+        ///     High-water mark of the pool. ObjectMap is only sorted while searching for a
+        ///     gap and new entries are appended afterwards, so the last element is not
+        ///     necessarily the one that ends furthest into the buffer.
+        /// </summary>
+        public int UsedMemory
+        {
+            get
+            {
+                var end = 0;
+                for (var i = 0; i < ObjectMap.Count; i++)
+                    end = Math.Max(end, ObjectMap[i].Offset + ObjectMap[i].Length);
+                return end;
+            }
+        }
 
         public int TotalMemory => _poolSize * TypeSizeInBytes;
 
@@ -118,7 +130,7 @@ namespace Hedra.Engine.Rendering
                 ObjectMap.Sort(MemoryEntry.Compare);
                 for (var i = 0; i < ObjectMap.Count; i++)
                 {
-                    if (i == 0 && ObjectMap[i].Offset > SizeInBytes)
+                    if (i == 0 && ObjectMap[i].Offset >= SizeInBytes)
                     {
                         Offset = 0;
                         break;

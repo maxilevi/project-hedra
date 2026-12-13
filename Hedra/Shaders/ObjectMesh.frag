@@ -7,7 +7,6 @@ layout(location = 3) out vec4 OutViewDepth;
 !include<"Includes/Shadows.shader">
 !include<"Includes/NoiseTexture.shader">
 
-in vec4 raw_color;
 in vec4 Color;
 in vec4 IColor;
 in float Visibility;

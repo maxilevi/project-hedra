@@ -90,6 +90,8 @@ namespace Hedra.Engine.Rendering.Core
 
         public static void RegisterShader(Shader Entry)
         {
+            // Shader.Combine runs again on every hot reload; keep a single entry.
+            if (_shaders.Contains(Entry)) return;
             _shaders.Add(Entry);
             FogUBO.RegisterShader(Entry);
             LightsUBO.RegisterShader(Entry);

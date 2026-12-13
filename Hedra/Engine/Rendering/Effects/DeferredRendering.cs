@@ -61,16 +61,14 @@ namespace Hedra.Engine.Rendering.Effects
 
         public DeferedRenderer()
         {
-            FirstPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass1.frag");
+            // Programs are shared by every instance: a new DeferedRenderer is created on
+            // each resize/fullscreen toggle and recompiling four programs caused a hitch.
+            Programs.EnsureBuilt();
+            FirstPassShader = Programs.General;
             _generalKernel = FirstPassShader;
-            PerspectivePassShader = Shader.Build(new ShaderData {
-                Name = "SSAO.vert", Path = "Shaders/SSAO.vert", Source = AssetManager.ReadShader("Shaders/SSAO.vert")
-            }, null, new ShaderData {
-                Name = "SSAO-Pass1-perspective.frag", Path = "Shaders/SSAO-Pass1.frag",
-                Source = PerspectiveSource(), SourceFinder = PerspectiveSource
-            });
-            SecondPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass3.frag");
-            DepthPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Depth.frag");
+            PerspectivePassShader = Programs.Perspective;
+            SecondPassShader = Programs.Second;
+            DepthPassShader = Programs.Depth;
             //ThirdPassShader = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass3.frag");
 
             var attachments = new FramebufferAttachment[3];
@@ -86,7 +84,10 @@ namespace Hedra.Engine.Rendering.Effects
             FirstPass = new FBO(new Size(GameSettings.RenderWidth, GameSettings.RenderHeight), attachments, formats, false, false,
                 0, true);
             //ThirdPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rgb32f);
-            SecondPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
+            // Occlusion is low frequency and the composition pass blurs it, so the
+            // 64-sample kernel runs at half resolution (a quarter of the pixels).
+            SecondPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 2), System.Math.Max(1, GameSettings.RenderHeight / 2),
+                FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
             DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rg32f);
             FirstPass.AttachSharedColor(DepthPass.TextureId[0], 2);
             WaterPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);
@@ -110,8 +111,10 @@ namespace Hedra.Engine.Rendering.Effects
             for (var x = 0; x < 4; x++)
             for (var y = 0; y < 4; y++)
             {
-                var value = new Vector3(gen.NextFloat(), gen.NextFloat(), 0.0f) * 2 - new Vector3(1, 1, 0);
-                var col = Color.FromRgba((byte)(value.X * 255), (byte)(value.Y * 255), (byte)(value.Z * 255), 255);
+                // The shader decodes xy with *2-1, so store the [0,1] encoding directly.
+                // Casting a negative float to byte is unspecified (wraps on x64,
+                // saturates to 0 on ARM64) and biased the kernel rotation.
+                var col = Color.FromRgba((byte)(gen.NextFloat() * 255), (byte)(gen.NextFloat() * 255), 0, 255);
                 bmp[x, y] = col;
             }
 
@@ -131,7 +134,7 @@ namespace Hedra.Engine.Rendering.Effects
                 (int)TextureMagFilter.Nearest);
             Renderer.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
                 (int)TextureWrapMode.Repeat);
-            Renderer.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
+            Renderer.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
                 (int)TextureWrapMode.Repeat);
 
             var vecSamples = new Vector3[SampleCount];
@@ -156,6 +159,28 @@ namespace Hedra.Engine.Rendering.Effects
             Samples = fsamples.ToArray();
 
             #endregion
+        }
+
+        private static class Programs
+        {
+            public static Shader General { get; private set; }
+            public static Shader Perspective { get; private set; }
+            public static Shader Second { get; private set; }
+            public static Shader Depth { get; private set; }
+
+            public static void EnsureBuilt()
+            {
+                if (General != null) return;
+                General = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass1.frag");
+                Perspective = Shader.Build(new ShaderData {
+                    Name = "SSAO.vert", Path = "Shaders/SSAO.vert", Source = AssetManager.ReadShader("Shaders/SSAO.vert")
+                }, null, new ShaderData {
+                    Name = "SSAO-Pass1-perspective.frag", Path = "Shaders/SSAO-Pass1.frag",
+                    Source = PerspectiveSource(), SourceFinder = PerspectiveSource
+                });
+                Second = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Pass3.frag");
+                Depth = Shader.Build("Shaders/SSAO.vert", "Shaders/SSAO-Depth.frag");
+            }
         }
 
         private static string PerspectiveSource()
@@ -199,11 +224,7 @@ namespace Hedra.Engine.Rendering.Effects
             SecondPass.Dispose();
             DepthPass.Dispose();
             WaterPass.Dispose();
-            FirstPassShader.Dispose();
-            _generalKernel.Dispose();
-            PerspectivePassShader.Dispose();
-            SecondPassShader.Dispose();
-            DepthPassShader.Dispose();
+            // Shaders belong to the shared Programs cache and outlive this instance.
             if (RandomTex != 0)
             {
                 Renderer.Provider.DeleteTexture(RandomTex);
