@@ -35,10 +35,14 @@ const float edgeSoftness = 64.0;
 const float specularReflectivity = 0.8;
 const float shineDamper = 10.0;
 
+// Must match Culling.ZNear/ZFar. The projection comes from System.Numerics'
+// CreatePerspectiveFieldOfView, which maps view depth to NDC z in [0, 1]
+// (not [-1, 1]); GL's default depth range then maps NDC z to window z * 2 - 1.
 float toLinearDepth(float zDepth) {
     const float near = 2.0;
-    const float far = 4096.0;
-    return 2.0 * near * far / (far + near - (2.0 * zDepth - 1.0) * (far - near));
+    const float far = 2048.0;
+    float ndcZ = 2.0 * zDepth - 1.0;
+    return near * far / (far - ndcZ * (far - near));
 }
 
 float calculateWaterDepth(vec2 texCoords){
@@ -51,7 +55,9 @@ float calculateWaterDepth(vec2 texCoords){
 
 float calculateFresnel(vec3 normal){
     vec3 viewVector = normalize(toCamera);
-    float refractiveFactor = dot(viewVector, normal);
+    // The perturbed normal can face away at grazing angles or from below the
+    // surface; pow() with a negative base is undefined (NaN alpha).
+    float refractiveFactor = max(dot(viewVector, normal), 0.0);
     refractiveFactor = pow(refractiveFactor, fresnelReflective);
     return clamp(refractiveFactor, 0.0, 1.0);
 }

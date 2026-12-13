@@ -25,19 +25,12 @@ namespace Hedra.Engine.Rendering.UI
             }
         }
 
-        private static CacheOptions GetCache(string Text, Font TextFont, Color TextColor)
+        private static CacheOptions GetCache(string Text, Font TextFont, Color TextColor, TextOptions Options)
         {
             lock (Lock)
             {
-                return Cache.FirstOrDefault(C =>
-                    C.Text == Text && Math.Abs(C.TextFont.Size - TextFont.Size) < 0.005f &&
-                    C.TextFont.Instance.Description.Style == TextFont.Instance.Description.Style && TextColor == C.TextColor);
+                return Cache.FirstOrDefault(C => C.Matches(Text, TextFont, TextColor, Options));
             }
-        }
-
-        private static bool Contains(string Text, Font TextFont, Color TextColor)
-        {
-            return GetCache(Text, TextFont, TextColor) != null;
         }
 
         public static bool Exists(uint Id)
@@ -48,41 +41,35 @@ namespace Hedra.Engine.Rendering.UI
             }
         }
 
-        public static uint UseOrCreate(string Text, Font TextFont, Color TextColor, BitmapObject Bitmap, StackTrace _t)
+        public static uint UseOrCreate(string Text, Font TextFont, Color TextColor, TextOptions Options,
+            BitmapObject Bitmap, StackTrace _t)
         {
-            var cache = GetCache(Text, TextFont, TextColor);
-            var id = 0u;
-            if (cache == null)
-            {
-                Add(Text, TextFont, TextColor, id = Graphics2D.LoadTexture(Bitmap, false), _t);
-            }
-            else
-            {
-                id = cache.Id;
-                cache.Uses++;
-            }
-
-            return id;
-        }
-
-        private static void Add(string Text, Font TextFont, Color TextColor, uint Id, StackTrace T)
-        {
-            if (Contains(Text, TextFont, TextColor))
-                throw new ArgumentOutOfRangeException($"Duplicate cache for '{Text}'");
+            // Lookup and insertion must be one step: two callers racing on the same
+            // text would otherwise both miss and the second Add would throw.
             lock (Lock)
             {
-                var cache = Cache.FirstOrDefault(C => C.Id == Id);
-                if (cache != null) throw new ArgumentOutOfRangeException($"Duplicate cache for '{Text}'");
-                if (Program.IsDummy) return;
+                var cache = GetCache(Text, TextFont, TextColor, Options);
+                if (cache != null)
+                {
+                    cache.Uses++;
+                    return cache.Id;
+                }
+
+                var id = Graphics2D.LoadTexture(Bitmap, UseCache: false);
+                if (Program.IsDummy) return id;
                 Cache.Add(new CacheOptions
                 {
                     TextFont = TextFont,
                     Text = Text,
                     TextColor = TextColor,
-                    Id = Id,
+                    HasStroke = Options?.HasStroke ?? false,
+                    StrokeWidth = Options?.StrokeWidth ?? 0,
+                    StrokeColor = Options?.StrokeColor ?? Color.Black,
+                    Id = id,
                     Uses = 1,
-                    _stack = T
+                    _stack = _t
                 });
+                return id;
             }
         }
 
@@ -92,17 +79,13 @@ namespace Hedra.Engine.Rendering.UI
             lock (Lock)
             {
                 var cache = Cache.FirstOrDefault(C => C.Id == Id);
-                if (cache == null)
-                    return; // throw new ArgumentOutOfRangeException($"Cache does not exist for id '{Id}'");
-                if (cache.Text.Contains("FXAA"))
-                {
-                    var a = 0;
-                }
-
+                if (cache == null) return;
                 if (--cache.Uses == 0)
                 {
                     Cache.Remove(cache);
-                    TextureRegistry.Dispose(Id);
+                    // Text textures are created with UseCache=false, so they are owned
+                    // solely by this cache and can be released on the GPU.
+                    TextureRegistry.DeleteOwned(Id);
                 }
             }
         }
@@ -121,8 +104,23 @@ namespace Hedra.Engine.Rendering.UI
             public string Text { get; set; }
             public Font TextFont { get; set; }
             public Color TextColor { get; set; }
+            public bool HasStroke { get; set; }
+            public float StrokeWidth { get; set; }
+            public Color StrokeColor { get; set; }
             public uint Id { get; set; }
             public uint Uses { get; set; }
+
+            public bool Matches(string Text, Font Font, Color Color, TextOptions Options)
+            {
+                var hasStroke = Options?.HasStroke ?? false;
+                if (this.Text != Text || TextColor != Color) return false;
+                if (Math.Abs(TextFont.Size - Font.Size) >= 0.005f) return false;
+                if (TextFont.Instance.Description.Style != Font.Instance.Description.Style) return false;
+                if (TextFont.Family.Name != Font.Family.Name) return false;
+                if (HasStroke != hasStroke) return false;
+                return !hasStroke || Math.Abs(StrokeWidth - Options.StrokeWidth) < 0.005f &&
+                    StrokeColor == Options.StrokeColor;
+            }
 
             public override string ToString()
             {

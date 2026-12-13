@@ -137,7 +137,9 @@ namespace HedraTests.Rendering
                     Utils.Rng = new Random(713 + frame); current.Tick(); Assert.AreEqual(randomAfterOriginal, Utils.Rng.Next());
                     AssertParticles(original.Particles, current.Particles);
                     Executer.Update();
-                    Assert.AreEqual(original.UploadedCount, current.UploadedCount);
+                    // The reference keeps its last upload after every particle dies (ghost
+                    // instances on the next Emit); the current system clears it.
+                    Assert.AreEqual(original.Particles.Count == 0 ? 0 : original.UploadedCount, current.UploadedCount);
                     if (original.Particles.Count != 0)
                     {
                         CollectionAssert.AreEqual(_provider.Contents[original.Buffer.Id], _provider.Contents[current.Buffer.Id]);
@@ -177,7 +179,7 @@ namespace HedraTests.Rendering
                     Utils.Rng = new Random(713 + frame); previous.Tick(); var next = Utils.Rng.Next();
                     Utils.Rng = new Random(713 + frame); current.Tick(); Assert.AreEqual(next, Utils.Rng.Next());
                     AssertParticles(previous.Particles, current.Particles); Executer.Update();
-                    Assert.AreEqual(previous.UploadedCount, current.UploadedCount);
+                    Assert.AreEqual(previous.Particles.Count == 0 ? 0 : previous.UploadedCount, current.UploadedCount);
                     if (current.Particles.Count > 0)
                         CollectionAssert.AreEqual(_provider.Contents[previous.Buffer.Id], _provider.Contents[current.Buffer.Id]);
                 }

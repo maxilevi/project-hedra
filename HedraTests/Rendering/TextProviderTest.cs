@@ -81,7 +81,9 @@ namespace HedraTests.Rendering
             Assert.AreEqual(new[]
             {
                 defaultFont,
-                FontCache.GetBold(1.5f)
+                // TextFormatting.Bigger scales by 1.25. This used to pass with 1.5 only
+                // because FontCache keyed on (int)Size, so 1.25pt and 1.5pt collided.
+                FontCache.GetBold(1.25f)
             }, output.TextFonts);
         }
 

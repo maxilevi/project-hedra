@@ -34,7 +34,7 @@ out vec3 pass_lightDir;
 const float ShadowTransition = 20.0;
 
 uniform float ShadowDistance;
-uniform bool UseFog = false;
+uniform bool UseFog;
 uniform vec3 PlayerPosition;
 uniform mat4 jointTransforms[MAX_JOINTS];
 uniform mat4 projectionViewMatrix;
@@ -98,6 +98,9 @@ void main(void)
     ShadowDist /= ShadowTransition;
     ShadowDist = clamp(1.0 - ShadowDist, 0.0, 1.0);
     pass_coords = ShadowMVP * vec4(totalLocalPos.xyz, 1.0);
+    // The shadow matrix is orthographic (w == 1), so w carries the distance fade
+    // like ObjectMesh.vert does; simple_apply_shadows scales by it.
+    pass_coords.w = ShadowDist;
 
     gl_Position = projectionViewMatrix * totalLocalPos;
 

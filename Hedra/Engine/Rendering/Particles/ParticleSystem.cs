@@ -234,7 +234,13 @@ namespace Hedra.Engine.Rendering.Particles
 
         private void BuildBufferAndSendToGPU()
         {
-            if (_particles.Count <= 0) return;
+            if (_particles.Count <= 0)
+            {
+                // Forget the last upload once everything died; otherwise the first Emit
+                // afterwards draws the previous N dead instances until the next upload.
+                if (_particlesInMemory != 0) Executer.ExecuteOnMainThread(() => _particlesInMemory = 0);
+                return;
+            }
             var count = _particles.Count;
             var vec4S = ArrayPool<Vector4>.Shared.Rent(checked(count * 5));
             var queued = false;
@@ -285,8 +291,10 @@ namespace Hedra.Engine.Rendering.Particles
 
         private static Matrix4x4 ConstructTransformationMatrix(Vector3 Position, Vector3 Rotation, Vector3 Scale)
         {
-            var axis = Rotation / Rotation.Y;
-            var rotationMatrix = Matrix4x4.CreateFromAxisAngle(axis.NormalizedFast(), Rotation.Y);
+            // Rotation.Y is the angle; a zero angle is no rotation (and dividing by it is NaN).
+            var rotationMatrix = Rotation.Y == 0
+                ? Matrix4x4.Identity
+                : Matrix4x4.CreateFromAxisAngle((Rotation / Rotation.Y).NormalizedFast(), Rotation.Y);
             var transMatrix = Matrix4x4.CreateScale(Scale) * rotationMatrix * Matrix4x4.CreateTranslation(Position);
             return transMatrix;
         }

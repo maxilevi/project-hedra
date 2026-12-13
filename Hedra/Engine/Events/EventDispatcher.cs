@@ -103,6 +103,16 @@ namespace Hedra.Engine.Events
             }
         }
 
+        public static void UnregisterCharWritten(object Key)
+        {
+            lock (Lock)
+            {
+                if (!CharWrittenHandlers.TryGetValue(Key, out var handler)) return;
+                OnCharWrittenEvent -= handler;
+                CharWrittenHandlers.Remove(Key);
+            }
+        }
+
         public static void RegisterMouseMove(object Key, EventHandler<MouseMoveEventArgs> EventHandler)
         {
             lock (Lock)

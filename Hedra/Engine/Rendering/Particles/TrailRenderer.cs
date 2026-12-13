@@ -53,9 +53,10 @@ namespace Hedra.Engine.Rendering.Particles
                     BufferTarget.ArrayBuffer, BufferUsageHint.DynamicDraw);
                 _data = new VAO<Vector3, Vector4>(_points, _colors);
                 _buffersCreated = true;
+                // The draw list is iterated on the render thread without a lock, and
+                // trails are created by entities on background updaters.
+                if (!_disposed) DrawManager.TrailRenderer.Add(this);
             });
-
-            DrawManager.TrailRenderer.Add(this);
         }
 
         public Func<Vector3> Tip { get; set; }
@@ -78,19 +79,23 @@ namespace Hedra.Engine.Rendering.Particles
 
         public void Dispose()
         {
+            if (_disposed) return;
             _disposed = true;
 
-            void DisposeBuffers()
+            // Runs after the creation callback (the executer queue is FIFO), on the
+            // render thread that owns both the GL buffers and the draw list.
+            Executer.ExecuteOnMainThread(delegate
             {
-                _points.Dispose();
-                _colors.Dispose();
-                _data.Dispose();
-            }
+                DrawManager.TrailRenderer.Remove(this);
+                if (_buffersCreated)
+                {
+                    _points.Dispose();
+                    _colors.Dispose();
+                    _data.Dispose();
+                }
 
-            if (_buffersCreated) DisposeBuffers();
-            else Executer.ExecuteOnMainThread(DisposeBuffers);
-            DrawManager.TrailRenderer.Remove(this);
-            Tip = null;
+                Tip = null;
+            });
         }
 
         public void Draw()

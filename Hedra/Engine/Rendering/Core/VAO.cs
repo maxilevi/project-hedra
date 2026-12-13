@@ -15,6 +15,7 @@ namespace Hedra.Engine.Rendering.Core
     public abstract class VAO : GLObject<VAO>
     {
         private readonly List<VBO> _buffers;
+        private readonly List<(VBO Buffer, OnIdChanged Handler)> _rebindHandlers = new();
         private bool _disposed;
         protected uint _id;
 
@@ -44,11 +45,39 @@ namespace Hedra.Engine.Rendering.Core
             _buffers.Add(Buffer);
         }
 
-        public void Dispose()
+        protected bool IsDisposed => _disposed;
+
+        /// <summary>
+        ///     Re-specifies the attribute pointers when <paramref name="Buffer" /> gets a new GL name.
+        ///     The handler is removed on Dispose so a shared buffer never rebinds a deleted VAO.
+        /// </summary>
+        protected void TrackRebind(VBO Buffer, OnIdChanged Rebind)
+        {
+            Buffer.IdChanged += Rebind;
+            _rebindHandlers.Add((Buffer, Rebind));
+        }
+
+        /// <summary>Binds this VAO for re-specification and returns the VAO that was bound before.</summary>
+        protected uint BeginRebind()
+        {
+            var previous = Renderer.VAOBound;
+            Bind(false);
+            return previous;
+        }
+
+        /// <summary>Restores the binding captured by <see cref="BeginRebind" /> instead of unbinding to 0.</summary>
+        protected void EndRebind(uint Previous)
+        {
+            Renderer.BindVAO(Previous);
+        }
+
+        public override void Dispose()
         {
             if (_disposed) return;
             base.Dispose();
             _disposed = true;
+            foreach (var (buffer, handler) in _rebindHandlers) buffer.IdChanged -= handler;
+            _rebindHandlers.Clear();
             _buffers.Clear();
             Executer.ExecuteOnMainThread(delegate { Renderer.DeleteVertexArrays(1, ref _id); });
         }
@@ -68,16 +97,17 @@ namespace Hedra.Engine.Rendering.Core
         {
             void Rebind()
             {
-                Bind(false);
+                if (IsDisposed) return;
+                var previous = BeginRebind();
                 Buffer.Bind();
                 Renderer.VertexAttribPointer(Position, Buffer.Stride, Buffer.PointerType, false, 0);
                 Buffer.Unbind();
-                Unbind(false);
+                EndRebind(previous);
             }
 
             Rebind();
             Add(Buffer);
-            Buffer.IdChanged += Rebind;
+            TrackRebind(Buffer, Rebind);
         }
 
         public override void Bind(bool EnableAttributes = true)

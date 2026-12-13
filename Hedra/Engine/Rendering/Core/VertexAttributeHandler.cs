@@ -59,7 +59,7 @@ namespace Hedra.Engine.Rendering.Core
 
         private void DoEnable(uint Index)
         {
-            if (Index > MaxAttributes)
+            if (Index >= MaxAttributes)
                 throw new ArgumentOutOfRangeException($"A shader can only have up to '{MaxAttributes}'");
             Renderer.Provider.EnableVertexAttribArray(Index);
             _states[Index] = true;
@@ -67,7 +67,7 @@ namespace Hedra.Engine.Rendering.Core
 
         private void DoDisable(uint Index)
         {
-            if (Index > MaxAttributes)
+            if (Index >= MaxAttributes)
                 throw new ArgumentOutOfRangeException($"A shader can only have up to '{MaxAttributes}'");
             Renderer.Provider.DisableVertexAttribArray(Index);
             _states[Index] = false;

@@ -159,7 +159,7 @@ namespace Hedra.Engine.Player.MapSystem
             Renderer.BindTexture(TextureTarget.Texture2D, _miniMap.TextureElement.TextureId);
             Shader["Texture"] = 0;
 
-            Shader["Scale"] = _miniMap.TextureElement.Scale;
+            Shader["Scale"] = _miniMap.TextureElement.Scale * InterfaceViewport.Scale;
             Shader["Position"] = _miniMap.TextureElement.AdjustedPosition;
             Shader["Flipped"] = _miniMap.TextureElement.IdPointer == null && !_miniMap.TextureElement.Flipped ? 0 : 1;
             Shader["Opacity"] = _miniMap.TextureElement.Opacity;

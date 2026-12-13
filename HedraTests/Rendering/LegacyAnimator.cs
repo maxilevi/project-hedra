@@ -100,7 +100,9 @@ namespace Hedra.Engine.Rendering.Animation
             if (AnimationPlaying == null || Stop) return false;
 
             var animationPose = CalculateCurrentAnimationPose(_currentPose);
-            _pose = InterpolatePoses(_pose, animationPose, Time.IndependentDeltaTime * 16f, out var interpolated);
+            // Reference copy tracks the intentional clamp of the smoothing factor (it
+            // used to overshoot above ~16 fps of delta); everything else is frozen.
+            _pose = InterpolatePoses(_pose, animationPose, System.Math.Clamp(Time.IndependentDeltaTime * 16f, 0f, 1f), out var interpolated);
             if (interpolated)
             {
                 ApplyPoseToJoints(_pose, _rootJoint, Matrix4x4.Identity);

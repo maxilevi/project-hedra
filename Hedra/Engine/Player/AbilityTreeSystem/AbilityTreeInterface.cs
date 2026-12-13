@@ -191,23 +191,25 @@ namespace Hedra.Engine.Player.AbilityTreeSystem
                     var isLocked = item.GetAttribute<int>("Level") == 0;
                     if (enabled)
                     {
+                        // AdjustedPosition is already in viewport-fitted space; scale the
+                        // design-space offsets the same way so the connectors line up.
+                        var viewportScale = InterfaceViewport.Scale;
+                        var buttonOffset = button.Scale.Y * Vector2.UnitY * viewportScale;
                         var skillOffset = !isLocked
-                            ? _skillPointsBackgroundTextures[i].Scale.Y * 2 * Vector2.UnitY
+                            ? _skillPointsBackgroundTextures[i].Scale.Y * 2 * Vector2.UnitY * viewportScale
                             : Vector2.Zero;
                         var color = new Vector4(isLocked ? Vector3.One * .25f : Vector3.One, button.Texture.Opacity);
                         if (isFirst)
                         {
-                            vertexList.Add(button.Texture.AdjustedPosition - button.Scale.Y * Vector2.UnitY -
-                                           skillOffset);
+                            vertexList.Add(button.Texture.AdjustedPosition - buttonOffset - skillOffset);
                             colorList.Add(color);
                         }
                         else
                         {
-                            vertexList.Add(button.Texture.AdjustedPosition + button.Scale.Y * Vector2.UnitY);
+                            vertexList.Add(button.Texture.AdjustedPosition + buttonOffset);
                             colorList.Add(color);
 
-                            vertexList.Add(button.Texture.AdjustedPosition - button.Scale.Y * Vector2.UnitY -
-                                           skillOffset);
+                            vertexList.Add(button.Texture.AdjustedPosition - buttonOffset - skillOffset);
                             colorList.Add(color);
                         }
 

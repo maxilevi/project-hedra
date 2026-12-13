@@ -352,7 +352,6 @@ namespace Hedra.Engine.Rendering.Animation
             if (_shader == DeathShader && CompatibilityManager.SupportsGeometryShaders)
             {
                 Renderer.Enable(EnableCap.Blend); 
-                DeathShader.SetUniform("viewMatrix", ViewMatrix);
                 DeathShader.SetUniform("disposeTime", DisposeTime);
             }
 
@@ -366,6 +365,8 @@ namespace Hedra.Engine.Rendering.Animation
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, ShadowRenderer.ShadowFbo.TextureId[0]);
                 _shader.SetUniform("ShadowTex", 0);
+                // Drives the shadow fade-out at the edge of the shadow box (pass_coords.w).
+                _shader.SetUniform("ShadowDistance", ShadowRenderer.ShadowDistance);
                 if (_shader == DefaultShader || !CompatibilityManager.SupportsGeometryShaders)
                     _shader.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
             }
@@ -425,7 +426,9 @@ namespace Hedra.Engine.Rendering.Animation
         public void Update()
         {
             if (!Enabled || WasCulled && !UpdateWhenOutOfView) return;
+            // A paused or converged pose still has to follow the model's transform.
             if (_animator.Update()) UpdateJointTransforms(true);
+            else UpdateJointTransforms();
         }
 
         public void SetValues(AnimatedModel Model)
@@ -446,12 +449,22 @@ namespace Hedra.Engine.Rendering.Animation
 
         public void UpdateJointTransforms(bool Force = false)
         {
-            if (Force || _jointsDirty)
+            // Same lock as DoDrawModel's upload, so a draw never sees a half-written palette
+            // when attachments query joints from a background updater.
+            lock (_syncRoot)
             {
-                _jointsDirty = false;
-                AddJointsToArray(RootJoint, JointTransforms);
+                if (Force || _jointsDirty || TransformChanged)
+                {
+                    _jointsDirty = false;
+                    AddJointsToArray(RootJoint, JointTransforms);
+                }
             }
         }
+
+        // The cached matrix getters only flag _jointsDirty when they are read, which
+        // happens inside AddJointsToArray; compare against the caches directly.
+        private bool TransformChanged =>
+            Position != _cachePosition || LocalRotation != _cacheRotation || Scale != _cacheScale;
 
         private void AddJointsToArray(Joint HeadJoint, Matrix4x4[] JointMatrices)
         {
@@ -462,8 +475,11 @@ namespace Hedra.Engine.Rendering.Animation
 
         public Matrix4x4 MatrixFromJoint(Joint TargetJoint)
         {
-            UpdateJointTransforms();
-            return JointTransforms[TargetJoint.Index];
+            lock (_syncRoot)
+            {
+                UpdateJointTransforms();
+                return JointTransforms[TargetJoint.Index];
+            }
         }
 
         public Vector3 TransformFromJoint(Vector3 Position, Joint TargetJoint)

@@ -1,3 +1,4 @@
+using System;
 /*
  * Created by SharpDevelop.
  * User: maxi
@@ -105,7 +106,10 @@ namespace Hedra.Engine.Rendering.Animation
             if (AnimationPlaying == null || Stop) return false;
 
             var animationPose = CalculateCurrentAnimationPose(_currentPose);
-            _pose = InterpolatePoses(_pose, animationPose, Time.IndependentDeltaTime * 16f, out var interpolated);
+            // Exponential smoothing factor; above 1 (below ~16 fps or on a hitch) the
+            // pose would overshoot and oscillate, above 2 it diverges.
+            var smoothing = Math.Clamp(Time.IndependentDeltaTime * 16f, 0f, 1f);
+            _pose = InterpolatePoses(_pose, animationPose, smoothing, out var interpolated);
             if (interpolated)
             {
                 ApplyPoseToJoints(_pose, _rootJoint, Matrix4x4.Identity);
@@ -121,18 +125,21 @@ namespace Hedra.Engine.Rendering.Animation
             if (AnimationPlaying != null)
             {
                 AnimationTime += Time.IndependentDeltaTime * AnimationPlaying.Speed * AnimationSpeed;
-                AnimationPlaying.DispatchEvents(AnimationTime / AnimationPlaying.Length);
+                AnimationPlaying.DispatchEvents(Progress(AnimationTime, AnimationPlaying.Length));
                 if (AnimationTime > AnimationPlaying.Length)
                 {
                     AnimationPlaying.Reset();
-                    if (AnimationPlaying.Loop) AnimationTime %= AnimationPlaying.Length;
+                    // A single-keyframe animation has Length 0; x % 0 is NaN and would
+                    // freeze the animation and its events forever.
+                    if (AnimationPlaying.Loop)
+                        AnimationTime = AnimationPlaying.Length > 0 ? AnimationTime % AnimationPlaying.Length : 0;
                     else AnimationPlaying = null;
                 }
             }
 
             if (BlendingAnimation == null) return;
             _blendingAnimationTime += Time.IndependentDeltaTime * BlendingAnimation.Speed * AnimationSpeed;
-            BlendingAnimation.DispatchEvents(_blendingAnimationTime / BlendingAnimation.Length);
+            BlendingAnimation.DispatchEvents(Progress(_blendingAnimationTime, BlendingAnimation.Length));
             if (_blendingAnimationTime > BlendingAnimation.Length)
             {
                 BlendingAnimation.Reset();
@@ -277,8 +284,15 @@ namespace Hedra.Engine.Rendering.Animation
             if (PreviousFrame == NextFrame) return 0.5f;
 
             var totalTime = NextFrame.TimeStamp - PreviousFrame.TimeStamp;
+            // Keyframes sharing a timestamp would divide by zero and feed NaN into the slerp.
+            if (totalTime <= 0) return 1f;
             var currentTime = Time - PreviousFrame.TimeStamp;
-            return currentTime / totalTime;
+            return Math.Clamp(currentTime / totalTime, 0f, 1f);
+        }
+
+        private static float Progress(float Time, float Length)
+        {
+            return Length > 0 ? Time / Length : 1f;
         }
 
         private Dictionary<JointName, JointTransform> InterpolatePoses
@@ -322,10 +336,10 @@ namespace Hedra.Engine.Rendering.Animation
                 foreach (var pair in Animation.KeyFrames[i].Pose)
                     if (blendedJointsCandidates.ContainsKey(pair.Key))
                     {
-                        if (Animation.KeyFrames[i - 1].Pose[pair.Key].Position ==
-                            Animation.KeyFrames[i].Pose[pair.Key].Position
-                            && Animation.KeyFrames[i - 1].Pose[pair.Key].Rotation ==
-                            Animation.KeyFrames[i].Pose[pair.Key].Rotation)
+                        // A joint curve can be missing from an intermediate keyframe;
+                        // treat that as "changed" instead of throwing.
+                        if (Animation.KeyFrames[i - 1].Pose.TryGetValue(pair.Key, out var previous) &&
+                            previous.Position == pair.Value.Position && previous.Rotation == pair.Value.Rotation)
                             blendedJointsCandidates[pair.Key] += 1;
                     }
                     else

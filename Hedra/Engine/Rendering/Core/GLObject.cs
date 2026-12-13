@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Hedra.Engine.Management;
 
 namespace Hedra.Engine.Rendering.Core
 {
@@ -63,9 +64,13 @@ namespace Hedra.Engine.Rendering.Core
 
         ~GLObject()
         {
-            if (!_disposed)
-                if (!Program.GameWindow.IsExiting)
-                    Dispose();
+            if (_disposed) return;
+            // Finalizers run on the GC thread where there is no GL context, and the
+            // overridden Dispose methods (FBO, UBO, VAO, VBO) issue GL calls and touch
+            // render-thread state. Hand the object back to the render thread instead.
+            var window = Program.GameWindow;
+            if (window == null || window.IsExiting) return;
+            Executer.ExecuteOnMainThread(Dispose);
         }
     }
 }

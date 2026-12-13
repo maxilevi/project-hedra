@@ -27,8 +27,8 @@ namespace Hedra.Engine.Rendering.Core
 
         public static void Use(uint Id)
         {
-            if (Id == 0) return;
-            Textures[Id].Uses++;
+            if (Id == 0 || !Textures.TryGetValue(Id, out var information)) return;
+            information.Uses++;
         }
 
         public static void MarkStatic(uint Id)
@@ -110,16 +110,40 @@ namespace Hedra.Engine.Rendering.Core
             if (TextCache.Exists(Id))
                 throw new ArgumentOutOfRangeException("Textures should not be in any cache when disposing of them.");
 
+            // Path-cached textures are shared through ids that callers keep in fields
+            // (icons, blueprints, billboards) without holding a registry reference, so
+            // deleting the GL name here when Uses reaches zero frees textures that are
+            // still drawn. Only the bookkeeping entry is dropped; these textures are
+            // bounded by the number of distinct asset paths and freed on shutdown.
+            // Textures with a single owner (text, procedural) use DeleteOwned instead.
             void DisposeProcess()
             {
-                //Renderer.TextureHandler.Delete(Id);
                 Textures.Remove(Id);
             }
 
+            RunOnRenderThread(DisposeProcess);
+        }
+
+        /// <summary>
+        ///     Deletes a GL texture that has exactly one owner and was never shared
+        ///     through the path cache. Safe to call from any thread.
+        /// </summary>
+        public static void DeleteOwned(uint Id)
+        {
+            if (Id == 0) return;
+            RunOnRenderThread(() =>
+            {
+                Textures.Remove(Id);
+                Renderer.Provider.DeleteTexture(Id);
+            });
+        }
+
+        private static void RunOnRenderThread(Action Process)
+        {
             if (Thread.CurrentThread.ManagedThreadId != Loader.Hedra.RenderingThreadId)
-                Executer.ExecuteOnMainThread(DisposeProcess);
+                Executer.ExecuteOnMainThread(Process);
             else
-                DisposeProcess();
+                Process();
         }
 
         private class TextureInformation

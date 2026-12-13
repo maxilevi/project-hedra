@@ -8,6 +8,8 @@ namespace Hedra.Rendering.UI
 {
     public static class FontCache
     {
+        // Text is measured and rasterized from worker threads as well as the render thread.
+        private static readonly object Lock = new object();
         private static readonly Dictionary<FontEntry, Font> CachedFonts = new Dictionary<FontEntry, Font>();
         private static FontFamily _normalFamily;
         private static FontFamily _boldFamily;
@@ -23,7 +25,16 @@ namespace Hedra.Rendering.UI
 
         public static Font Default => Get(_normalFamily, 10);
 
-        public static int Count => CachedFonts.Count;
+        public static int Count
+        {
+            get
+            {
+                lock (Lock)
+                {
+                    return CachedFonts.Count;
+                }
+            }
+        }
 
         public static void SetFonts(FontFamily NormalCollection, FontFamily BoldCollection)
         {
@@ -39,10 +50,14 @@ namespace Hedra.Rendering.UI
         private static Font Get(FontFamily Family, float Size, FontStyle Style = FontStyle.Regular)
         {
             var entry = new FontEntry(Family, Size, Style);
-            if (!CachedFonts.ContainsKey(entry))
+            lock (Lock)
+            {
+                if (CachedFonts.TryGetValue(entry, out var cached)) return cached;
                 try
                 {
-                    CachedFonts.Add(entry, new Font(entry.Family, entry.Size, entry.Style));
+                    var font = new Font(entry.Family, entry.Size, entry.Style);
+                    CachedFonts.Add(entry, font);
+                    return font;
                 }
                 catch (ArgumentException e)
                 {
@@ -53,8 +68,7 @@ namespace Hedra.Rendering.UI
                         return CachedFonts.Values.First();
                     throw;
                 }
-
-            return CachedFonts[entry];
+            }
         }
 
         public static Font GetNormal(float Size)
@@ -81,16 +95,18 @@ namespace Hedra.Rendering.UI
             this.Style = Style;
         }
 
-        public int HashCode => GetHashCode();
 
         public override int GetHashCode()
         {
-            return (Family.Name + Family.Culture.Name).GetHashCode() + (int)Size * 29 + (int)Style * 13;
+            return HashCode.Combine(Family.Name, Family.Culture.Name, Size, Style);
         }
 
+        // Compare the actual fields: the hash truncates nothing now, but two different
+        // entries may still collide, and fractional sizes (22.5pt vs 22pt) must differ.
         public override bool Equals(object obj)
         {
-            return obj is FontEntry other && other.GetHashCode() == GetHashCode();
+            return obj is FontEntry other && other.Size.Equals(Size) && other.Style == Style &&
+                   other.Family.Name == Family.Name && other.Family.Culture.Name == Family.Culture.Name;
         }
     }
 }

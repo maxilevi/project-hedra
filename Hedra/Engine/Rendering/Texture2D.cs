@@ -1,5 +1,7 @@
 using System;
 using Hedra.Engine.IO;
+using Hedra.Engine.Management;
+using Hedra.Game;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Windowing;
 using Hedra.Rendering;
@@ -8,16 +10,20 @@ namespace Hedra.Engine.Rendering
 {
     public class Texture2D : IDisposable
     {
+        private readonly bool _ownsTexture;
         private bool _disposed;
 
         public Texture2D(string Path, bool Repeat)
         {
             Id = Graphics2D.LoadFromAssets(Path, TextureMinFilter.Linear, TextureMagFilter.Linear,
                 Repeat ? TextureWrapMode.Repeat : TextureWrapMode.ClampToBorder);
+            // Hold a registry reference so Dispose's Remove is balanced.
+            TextureRegistry.Use(Id);
         }
 
         public unsafe Texture2D(float[] Pixels, int Width, int Height)
         {
+            _ownsTexture = true;
             Id = Renderer.GenTexture();
 
             Renderer.ActiveTexture(TextureUnit.Texture0);
@@ -49,14 +55,19 @@ namespace Hedra.Engine.Rendering
 
         public void Dispose()
         {
+            if (_disposed) return;
             _disposed = true;
-            TextureRegistry.Remove(Id);
+            if (_ownsTexture)
+                TextureRegistry.DeleteOwned(Id);
+            else
+                TextureRegistry.Remove(Id);
         }
 
         ~Texture2D()
         {
-            if (!_disposed)
-                Dispose();
+            // Never touch the registry or GL from the finalizer thread.
+            if (_disposed || Program.IsDummy || GameSettings.TestingMode || GameManager.IsExiting) return;
+            Executer.ExecuteOnMainThread(Dispose);
         }
     }
 }

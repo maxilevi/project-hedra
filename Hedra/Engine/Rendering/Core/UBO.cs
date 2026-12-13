@@ -15,6 +15,7 @@ namespace Hedra.Engine.Rendering.Core
         private readonly int _bindingPoint;
         private readonly int _size;
         private readonly string _uniformName;
+        private readonly List<(Shader Shader, ShaderChangeEvent Handler)> _registrations = new();
         private uint _id;
         private T _lastValue;
 
@@ -23,9 +24,13 @@ namespace Hedra.Engine.Rendering.Core
             _bindingPoint = BufferObjectBinding++;
             _uniformName = UniformName;
             _size = Marshal.SizeOf(default(T));
+            // std140 rounds a block's size up to a multiple of 16 (vec4). A buffer
+            // smaller than GL_UNIFORM_BLOCK_DATA_SIZE is undefined behaviour, so
+            // allocate the padded size while uploading only the struct's bytes.
+            var allocatedSize = (_size + 15) & ~15;
             Renderer.GenBuffers(1, out _id);
             Renderer.BindBuffer(BufferTarget.UniformBuffer, Id);
-            Renderer.BufferData(BufferTarget.UniformBuffer, (IntPtr)_size, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            Renderer.BufferData(BufferTarget.UniformBuffer, (IntPtr)allocatedSize, IntPtr.Zero, BufferUsageHint.DynamicDraw);
             Renderer.BindBufferBase(BufferRangeTarget.UniformBuffer, _bindingPoint, (int)Id);
         }
 
@@ -40,8 +45,10 @@ namespace Hedra.Engine.Rendering.Core
                     Renderer.UniformBlockBinding(Entry.ShaderId, index, _bindingPoint);
             }
 
+            if (_registrations.Exists(R => ReferenceEquals(R.Shader, Entry))) return;
             BindToShader();
             Entry.ShaderReloaded += BindToShader;
+            _registrations.Add((Entry, BindToShader));
         }
 
         public void Update(T Data)
@@ -55,8 +62,12 @@ namespace Hedra.Engine.Rendering.Core
 
         public override void Dispose()
         {
+            if (_id == 0) return;
             base.Dispose();
+            foreach (var (shader, handler) in _registrations) shader.ShaderReloaded -= handler;
+            _registrations.Clear();
             Renderer.DeleteBuffers(1, ref _id);
+            _id = 0;
         }
     }
 }

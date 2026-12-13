@@ -31,7 +31,7 @@ namespace Hedra.Engine.Rendering
             var selectedLod = _lodVersions[Lod];
             if (!UseFallback) return selectedLod;
             while (selectedLod == null)
-                selectedLod = Lod > 1
+                selectedLod = Lod > 2
                     ? _lodVersions[Lod = Lod / 2]
                     : this as T;
             return selectedLod;

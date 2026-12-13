@@ -13,7 +13,8 @@ namespace Hedra.Engine.Rendering.Particles
         {
             void Rebind()
             {
-                Bind(false);
+                if (IsDisposed) return;
+                var previous = BeginRebind();
                 ParticleBuffer.Bind();
                 Renderer.VertexAttribPointer(2, 4, VertexAttribPointerType.Float, false,
                     HedraSize.Vector4 * InstanceStride, IntPtr.Zero);
@@ -32,11 +33,11 @@ namespace Hedra.Engine.Rendering.Particles
                 Renderer.VertexAttribDivisor(5, 1);
                 Renderer.VertexAttribDivisor(6, 1);
                 ParticleBuffer.Unbind();
-                Unbind(false);
+                EndRebind(previous);
             }
 
             Rebind();
-            ParticleBuffer.IdChanged += Rebind;
+            TrackRebind(ParticleBuffer, Rebind);
 
             Add(ParticleBuffer);
         }

@@ -103,6 +103,13 @@ void main()
         return;
     }
 
+    // Particles, lines, outlines and SSAO-exempt meshes write a zero normal;
+    // normalize(vec3(0)) is NaN and would poison the whole kernel.
+    if (dot(normalSample.rgb, normalSample.rgb) < 0.000000000001) {
+        Color = vec4(1.0);
+        return;
+    }
+
     vec3 normal = normalize(normalSample.rgb);
     // Tile the 4x4 rotation noise over output pixels; the composition pass
     // box-filters 4x4 output texels, which averages exactly one tile.
