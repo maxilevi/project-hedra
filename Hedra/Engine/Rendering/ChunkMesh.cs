@@ -66,9 +66,27 @@ namespace Hedra.Engine.Rendering
             }
         }
 
-        public InstanceData[] InstanceElements => _instanceElements.ToArray();
+        public InstanceData[] InstanceElements
+        {
+            get
+            {
+                lock (_instanceElements)
+                {
+                    return _instanceElements.ToArray();
+                }
+            }
+        }
 
-        public InstanceData[] LodAffectedInstanceElements => _lodedInstanceElements.ToArray();
+        public InstanceData[] LodAffectedInstanceElements
+        {
+            get
+            {
+                lock (_instanceElements)
+                {
+                    return _lodedInstanceElements.ToArray();
+                }
+            }
+        }
 
         public ObjectMeshBuffer Buffer { get; }
 
@@ -111,21 +129,27 @@ namespace Hedra.Engine.Rendering
 
         public void AddInstance(InstanceData Data, bool AffectedByLod = false)
         {
-            if (!AffectedByLod)
-                _instanceElements.Add(Data);
-            else
-                _lodedInstanceElements.Add(Data);
+            lock (_instanceElements)
+            {
+                if (!AffectedByLod)
+                    _instanceElements.Add(Data);
+                else
+                    _lodedInstanceElements.Add(Data);
+            }
         }
 
         public void RemoveInstance(InstanceData Data)
         {
-            _instanceElements.Remove(Data);
-            _lodedInstanceElements.Remove(Data);
+            lock (_instanceElements)
+            {
+                _instanceElements.Remove(Data);
+                _lodedInstanceElements.Remove(Data);
+            }
         }
 
         public void Add(CollisionShape Shape)
         {
-            lock (_offsets)
+            lock (_offsetsLock)
             {
                 lock (_collisionLock)
                 {

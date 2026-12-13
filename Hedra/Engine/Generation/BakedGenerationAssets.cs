@@ -28,7 +28,7 @@ namespace Hedra.Engine.Generation
         public static void Register(CacheItem Type, int Index, VertexData Model)
         {
             if (Assets.Value.Models.TryGetValue($"{Type}:{Index}", out var topology) && topology.Matches(Model))
-                Models.Add(Model, topology);
+                Models.AddOrUpdate(Model, topology);
         }
 
         public static bool TrySplit(VertexData Original, VertexData Transformed, out VertexData[] Parts)
@@ -117,7 +117,9 @@ namespace Hedra.Engine.Generation
                 Log.WriteLine($"Loaded baked generation assets: models={models} navigation={waypoints}");
                 return catalog;
             }
-            catch (Exception exception) when (exception is IOException || exception is ArgumentException)
+            /* InvalidDataException is not an IOException; letting it escape poisoned the Lazy catalog for good. */
+            catch (Exception exception) when (exception is IOException || exception is ArgumentException ||
+                                              exception is InvalidDataException)
             {
                 Log.WriteLine($"Ignoring invalid baked generation assets: {exception.Message}");
                 return new Catalog();

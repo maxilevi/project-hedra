@@ -17,6 +17,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private bool _wasKilled;
         private bool _generated;
         private bool _built;
+        private bool _killRequested;
 
         public ChunkWatcher(Chunk Object)
         {
@@ -135,12 +136,16 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         private static bool ShouldWeRebuildChunk(Chunk Chunk)
         {
-            return World.Builder.PendingStructureBuilds == 0 &&
+            /* Only wait for deferred structure geometry that overlaps this chunk, not for every pending build. */
+            return !World.Builder.HasPendingStructureBuildNear(Chunk.Position.Xz()) &&
                 (!Chunk.BuildedCompletely || Chunk.Lod != Chunk.BuildedLod || Chunk.NeedsRebuilding) && Chunk.NeighboursExist;
         }
 
         public void Kill()
         {
+            /* Update keeps running until the main thread processes the removal; queue it only once. */
+            if (_killRequested) return;
+            _killRequested = true;
             var toDelete = _object;
             Executer.ExecuteOnMainThread(() =>
             {

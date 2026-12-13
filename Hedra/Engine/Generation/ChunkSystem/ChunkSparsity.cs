@@ -13,10 +13,14 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public int MinimumHeight { get; set; }
         public int MaximumHeight { get; set; }
 
+        /* False when a border neighbour was missing; the chunk recomputes it on the next build. */
+        public bool IsComplete { get; private set; } = true;
+
         public static ChunkSparsity Default { get; } = new ChunkSparsity();
 
-        private static Vector2 CalculateSparsity(Chunk Parent)
+        private static Vector2 CalculateSparsity(Chunk Parent, out bool Complete)
         {
+            Complete = true;
             var lowest = (float)Chunk.BoundsY;
             var highest = 0f;
             for (var x = 0; x < Chunk.BoundsX + 1; x++)
@@ -25,8 +29,12 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 var position = Parent.Position + new Vector3(x, 0, z) * Chunk.BlockSize;
                 var chunkSpace = World.ToChunkSpace(position);
                 var chunk = World.GetChunkByOffset(chunkSpace);
-                if (chunk == null)
-                    continue; // throw new ArgumentOutOfRangeException($"Sparsity needs to be built when all the neighbours exist.");
+                if (chunk == null || chunk.Disposed || !chunk.Landscape.BlocksSetted)
+                {
+                    /* Skipping the border would clip terrain at the seam forever, so mark the result incomplete. */
+                    Complete = false;
+                    continue;
+                }
                 var coordX = Mathf.Modulo(x, Chunk.BoundsX);
                 var coordZ = Mathf.Modulo(z, Chunk.BoundsZ);
                 var l = Lowest(coordX, coordZ, chunk);
@@ -64,9 +72,15 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public static ChunkSparsity From(Chunk Parent)
         {
-            var sparsity = CalculateSparsity(Parent);
-            var percentage = (sparsity.Y - sparsity.X) / Chunk.BoundsY * 100f;
-            //Log.WriteLine($"Chunk '{Parent.Position}' has a sparsity of {percentage}% ");
+            var sparsity = CalculateSparsity(Parent, out var complete);
+            if (!complete)
+                /* Without every neighbour, fall back to the full column range so nothing is clipped. */
+                return new ChunkSparsity
+                {
+                    MinimumHeight = 0,
+                    MaximumHeight = Chunk.Height - 1,
+                    IsComplete = false
+                };
             return new ChunkSparsity
             {
                 MinimumHeight = (int)sparsity.X,

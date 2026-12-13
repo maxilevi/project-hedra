@@ -294,7 +294,8 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 {
                     for (var _y = -1; _y < 2; _y++)
                     {
-                        if (_y == 0 || y + _y < 0 || y + _y >= _boundsY) continue;
+                        /* y indexes the coarse grid, so bound it by the grid height, not the block height */
+                        if (_y == 0 || y + _y < 0 || y + _y >= noiseValuesMapHeight) continue;
                         var block = GetNeighbourBlock(x * _sampleWidth, (y + _y) * _sampleHeight, z * _sampleWidth);
                         density += block.Density;
                         count++;
@@ -687,7 +688,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var offset = new Vector2(((int)(_offsetX + X * Chunk.BlockSize) >> 7) << 7,
                 ((int)(_offsetZ + Z * Chunk.BlockSize) >> 7) << 7);
             if ((int)offset.X == _offsetX && (int)offset.Y == _offsetZ) return _parent;
-            World.SearcheableChunksReference.TryGetValue(offset, out var chunk);
+            /* Same lock as WorldProvider.AddChunk/RemoveChunk; the dictionary is mutated by other threads. */
+            var chunks = World.SearcheableChunksReference;
+            Chunk chunk;
+            lock (chunks) chunks.TryGetValue(offset, out chunk);
             return chunk;
         }
 

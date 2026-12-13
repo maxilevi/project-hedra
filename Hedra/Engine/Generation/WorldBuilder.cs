@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Hedra.Core;
@@ -19,6 +21,7 @@ namespace Hedra.Engine.Generation
         private readonly SharedWorkerPool _pool;
         private readonly StructuresBuilder _structuresBuilder;
         private readonly GenerationJobQueue _geometry;
+        private readonly List<(Vector2 Position, float Radius)> _pendingGeometryAreas = new();
         private readonly AutoResetEvent _workAvailable = new(false);
         private readonly Thread _scheduler;
 
@@ -111,6 +114,41 @@ namespace Hedra.Engine.Generation
             _workAvailable.Set();
         }
 
+        /* Queues a deferred structure build and records its footprint so only overlapping chunks wait for it. */
+        public void ProcessStructure(Action Build, Vector2 Position, float Radius)
+        {
+            var area = (Position, Radius);
+            lock (_pendingGeometryAreas) _pendingGeometryAreas.Add(area);
+            _geometry.Enqueue(() =>
+            {
+                try
+                {
+                    Build();
+                }
+                finally
+                {
+                    lock (_pendingGeometryAreas) _pendingGeometryAreas.Remove(area);
+                }
+            });
+            _workAvailable.Set();
+        }
+
+        public bool HasPendingStructureBuildNear(Vector2 ChunkOffset)
+        {
+            lock (_pendingGeometryAreas)
+            {
+                for (var i = 0; i < _pendingGeometryAreas.Count; i++)
+                {
+                    var (position, radius) = _pendingGeometryAreas[i];
+                    /* Distance from the structure to the closest point of the chunk's square */
+                    var closest = Vector2.Clamp(position, ChunkOffset, ChunkOffset + new Vector2(Chunk.Width));
+                    if ((closest - position).LengthSquared() <= radius * radius) return true;
+                }
+            }
+
+            return false;
+        }
+
         public void Update()
         {
 
@@ -145,6 +183,7 @@ namespace Hedra.Engine.Generation
             _blockBuilder.Discard();
             _structuresBuilder.Discard();
             _geometry.Discard();
+            lock (_pendingGeometryAreas) _pendingGeometryAreas.Clear();
         }
 
         public void ResetGenerationProfile()

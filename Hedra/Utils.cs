@@ -8,6 +8,7 @@
  */
 
 using System;
+using Hedra.Core;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -18,7 +19,14 @@ namespace Hedra
 {
     public static class Utils
     {
-        public static Random Rng { get; set; } = new Random();
+        private static Random _rng = new SynchronizedRandom(new Random());
+
+        /* Shared by the main thread and generation workers, so every assigned instance is wrapped in a lock. */
+        public static Random Rng
+        {
+            get => _rng;
+            set => _rng = value is SynchronizedRandom || value == null ? value : new SynchronizedRandom(value);
+        }
 
         public static string FitString(string Input, int CharacterLimit, bool Once = false)
         {

@@ -112,7 +112,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     if (watchers[i] != null) watchers[i].Update(ref context);
                     if (watchers[i]?.Disposed ?? false)
                     {
-                        _chunkWatchers.Remove(watchers[i]);
+                        _chunkWatchers.RemoveAt(i);
                     }
                 }
             }

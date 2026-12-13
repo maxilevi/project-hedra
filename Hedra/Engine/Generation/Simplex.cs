@@ -131,9 +131,11 @@ namespace Hedra.Engine.Generation
 
         public static void Load(long seed)
         {
-            perm = new byte[256];
-            perm2D = new byte[256];
-            perm3D = new byte[256];
+            /* Fill new tables before publishing them: workers may be evaluating while the world is recreated,
+             * and filling the live arrays in place exposed zeroed or half-written permutations. */
+            var newPerm = new byte[256];
+            var newPerm2D = new byte[256];
+            var newPerm3D = new byte[256];
             var source = new byte[256];
             for (var i = 0; i < 256; i++) source[i] = (byte)i;
             seed = seed * 6364136223846793005L + 1442695040888963407L;
@@ -144,12 +146,15 @@ namespace Hedra.Engine.Generation
                 seed = seed * 6364136223846793005L + 1442695040888963407L;
                 var r = (int)((seed + 31) % (i + 1));
                 if (r < 0) r += i + 1;
-                perm[i] = source[r];
-                perm2D[i] = (byte)(perm[i] & 0x0E);
-                perm3D[i] = (byte)(perm[i] % 24 * 3);
+                newPerm[i] = source[r];
+                newPerm2D[i] = (byte)(newPerm[i] & 0x0E);
+                newPerm3D[i] = (byte)(newPerm[i] % 24 * 3);
                 source[r] = source[i];
             }
 
+            perm2D = newPerm2D;
+            perm3D = newPerm3D;
+            perm = newPerm;
             rng = new Random((int)seed);
         }
 

@@ -5,25 +5,36 @@ namespace Hedra.Core
 {
     public static class Unique
     {
+        /* Deterministic per-coordinate seed for the current world. */
         public static int GenerateSeed(Vector2 Offset)
         {
-            return seed2(seed2((int)Offset.X * 1947) ^ seed2((int)Offset.Y * 2904));
+            return GenerateSeed(Offset, World.Provider?.Seed ?? 0);
         }
 
-        private static int seed2(int _s)
+        /* Mixes the world seed with both coordinates. The previous version ignored the world seed (every world got
+         * the same vegetation and structure layouts), mirrored across the axes through Math.Abs, and threw on
+         * Math.Abs(int.MinValue). */
+        public static int GenerateSeed(Vector2 Offset, int WorldSeed)
         {
-            var s = 192837463 ^ Math.Abs(_s);
-            var a = 1664525;
-            var c = 1013904223;
-            var m = 4294967296;
-            return (int)((s * a + c) % m);
+            unchecked
+            {
+                var hash = (ulong)(uint)WorldSeed;
+                hash = Mix(hash ^ ((ulong)(uint)(int)Offset.X * 0x9E3779B97F4A7C15UL));
+                hash = Mix(hash ^ ((ulong)(uint)(int)Offset.Y * 0xC2B2AE3D27D4EB4FUL));
+                return (int)(hash ^ (hash >> 32));
+            }
         }
 
-        private static int GetSeedXY(int x, int y)
+        /* SplitMix64 finalizer */
+        private static ulong Mix(ulong Value)
         {
-            var sx = seed2(x * 1947);
-            var sy = seed2(y * 2904);
-            return seed2(sx ^ sy);
+            unchecked
+            {
+                Value += 0x9E3779B97F4A7C15UL;
+                Value = (Value ^ (Value >> 30)) * 0xBF58476D1CE4E5B9UL;
+                Value = (Value ^ (Value >> 27)) * 0x94D049BB133111EBUL;
+                return Value ^ (Value >> 31);
+            }
         }
 
         public static int RandomSeed()
@@ -33,7 +44,7 @@ namespace Hedra.Core
 
         public static int RandomSeed(Random Rng)
         {
-            return Utils.Rng.Next(int.MinValue, int.MaxValue);
+            return Rng.Next(int.MinValue, int.MaxValue);
         }
         
         public static int GetSeed(Vector2 Position)

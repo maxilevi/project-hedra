@@ -185,8 +185,9 @@ namespace HedraTests.Generation
 
         public float VoronoiFormula(Vector3 Offset)
         {
-            var wSeed = World.Seed * 0.0001f;
-            return (float)_voronoi.GetValue(Offset.X * .0001f + wSeed, Offset.Z * .0001f + wSeed) * 100f;
+            // Double precision, matching BiomePool after the large-seed precision fix.
+            var wSeed = World.Seed * 0.0001;
+            return (float)_voronoi.GetValue(Offset.X * .0001 + wSeed, Offset.Z * .0001 + wSeed) * 100f;
         }
 
         public Region GetPredominantBiome(Vector2 ChunkOffset)

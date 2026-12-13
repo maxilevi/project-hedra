@@ -48,6 +48,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private int _currentNeedsRebuildCount;
         private byte[] _heightCache;
         private int _needsRebuildCount;
+        private int _pendingUploads;
+        private int _disposed;
+        private int _isBuilding;
+        private int _isGenerating;
 
         private List<CoordinateHash3D> _waterPositions;
 
@@ -74,18 +78,31 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public int BuildedLod { get; private set; }
         public int UploadedLod { get; private set; }
         public bool BuildedWithStructures { get; private set; }
-        public bool Disposed { get; private set; }
+        public bool Disposed
+        {
+            get => Volatile.Read(ref _disposed) != 0;
+            private set => Volatile.Write(ref _disposed, value ? 1 : 0);
+        }
         public bool IsRiverConstant { get; private set; }
         public bool IsGenerated { get; private set; }
         public BiomeGenerator Landscape { get; }
         public int Lod { get; set; } = 1;
         public ChunkMesh Mesh { get; }
-        public bool NeedsRebuilding => _needsRebuildCount > 0;
+        public bool NeedsRebuilding => Volatile.Read(ref _needsRebuildCount) > 0;
         public bool NeverBuilded { get; private set; } = true;
         public int OffsetX { get; }
         public int OffsetZ { get; }
-        public bool IsBuilding { get; private set; }
-        public bool IsGenerating { get; private set; }
+        public bool IsBuilding
+        {
+            get => Volatile.Read(ref _isBuilding) != 0;
+            private set => Volatile.Write(ref _isBuilding, value ? 1 : 0);
+        }
+
+        public bool IsGenerating
+        {
+            get => Volatile.Read(ref _isGenerating) != 0;
+            private set => Volatile.Write(ref _isGenerating, value ? 1 : 0);
+        }
         public ChunkAutomatons Automatons { get; }
 
         public bool NeighboursExist
@@ -116,7 +133,16 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public ChunkMesh StaticBuffer => Mesh;
 
-        public ReadOnlyCollection<VertexData> StaticElements => Mesh.Elements.AsReadOnly();
+        public IReadOnlyList<VertexData> StaticElements
+        {
+            get
+            {
+                lock (Mesh.Elements)
+                {
+                    return Mesh.Elements.ToArray();
+                }
+            }
+        }
 
         public int MaximumHeight => _terrainBuilder.Sparsity?.MaximumHeight ?? BoundsY - 1;
         public int MinimumHeight => _terrainBuilder.Sparsity?.MinimumHeight ?? 0;
@@ -141,8 +167,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public void Dispose()
         {
-            if (Disposed) return;
-            Disposed = true;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             RoutineManager.StartRoutine(DisposeCoroutine);
         }
 
@@ -151,14 +176,22 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public void GenerateBlocks()
         {
             using var profile = GenerationMetrics.Measure("blocks");
-            if (Disposed || IsGenerating) throw new ArgumentException("Cannot build a disposed chunk.");
-            lock (_blocksLock)
+            /* Publish the flag before checking Disposed so the dispose routine cannot miss running work. */
+            if (Interlocked.Exchange(ref _isGenerating, 1) != 0)
+                throw new ArgumentException("Cannot generate a chunk that is already generating.");
+            try
             {
-                IsGenerating = true;
-                var details = Landscape.GenerateBlocks(_blocks);
-                IsRiverConstant = details.IsRiverConstant;
-                FillHeightCache(_blocks);
-                IsGenerating = false;
+                if (Disposed) throw new ArgumentException("Cannot build a disposed chunk.");
+                lock (_blocksLock)
+                {
+                    var details = Landscape.GenerateBlocks(_blocks);
+                    IsRiverConstant = details.IsRiverConstant;
+                    FillHeightCache(_blocks);
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isGenerating, 0);
             }
         }
 
@@ -204,37 +237,60 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public void GenerateStructures()
         {
             using var profile = GenerationMetrics.Measure("environment");
-            if (Disposed) return;//throw new ArgumentException("Cannot build a disposed chunk.");
-            lock (_blocksLock)
+            if (Interlocked.Exchange(ref _isGenerating, 1) != 0) return;
+            try
             {
-                IsGenerating = true;
-                Landscape.GenerateEnvironment(_regionCache);
-                IsGenerating = false;
-            }
+                if (Disposed) return;
+                lock (_blocksLock)
+                {
+                    Landscape.GenerateEnvironment(_regionCache);
+                }
 
-            IsGenerated = true;
+                IsGenerated = true;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isGenerating, 0);
+            }
         }
 
         public void BuildMesh()
         {
             using var profile = GenerationMetrics.Measure("mesh_total");
-            if (Disposed || !IsGenerated || !Landscape.BlocksSetted || !Landscape.StructuresPlaced) return;
-            if (_terrainBuilder.Sparsity == null) BuildSparsity();
-            var buildingLod = Lod;
-            PrepareForBuilding();
-            var allocator = new ResizableHeapAllocator(Allocator.Megabyte * 128, Allocator.Megabyte * 16);
-            SetupCollider(allocator, buildingLod);
-            if (!allocator.IsEmpty) throw new ArgumentOutOfRangeException("Detected memory leak");
-            
-            var output = CreateTerrainMesh(allocator, buildingLod);
-            if (output == null) return;
-            SetChunkStatus(output);
-            output = AddStructuresMeshes(allocator, output, buildingLod);
+            /* Publish the flag before checking Disposed so the dispose routine cannot miss running work. */
+            if (Interlocked.Exchange(ref _isBuilding, 1) != 0) return;
+            ResizableHeapAllocator allocator = null;
+            var uploadQueued = false;
+            try
+            {
+                if (Disposed || !IsGenerated || !Landscape.BlocksSetted || !Landscape.StructuresPlaced) return;
+                if (_terrainBuilder.Sparsity == null || !_terrainBuilder.Sparsity.IsComplete) BuildSparsity();
+                var buildingLod = Lod;
+                PrepareForBuilding();
+                allocator = new ResizableHeapAllocator(Allocator.Megabyte * 128, Allocator.Megabyte * 16);
+                SetupCollider(allocator, buildingLod);
+                if (!allocator.IsEmpty) throw new ArgumentOutOfRangeException("Detected memory leak");
 
-            if (output == null) return;
-            /* The allocator will be destroyed when the mesh is uploaded */
-            UploadMesh(allocator, output, buildingLod);
-            FinishUpload(output, buildingLod);
+                var output = CreateTerrainMesh(allocator, buildingLod);
+                if (output == null) return;
+                SetChunkStatus(output);
+                output = AddStructuresMeshes(allocator, output, buildingLod);
+                if (output == null) return;
+
+                /* On success the allocator is released by the queued upload */
+                uploadQueued = UploadMesh(allocator, output, buildingLod);
+                if (uploadQueued) FinishUpload(buildingLod);
+            }
+            catch
+            {
+                BuildedCompletely = false;
+                throw;
+            }
+            finally
+            {
+                if (!uploadQueued) allocator?.Dispose();
+                Interlocked.Exchange(ref _isBuilding, 0);
+            }
         }
 
         private void SetupCollider(IAllocator Allocator, int BuildingLod)
@@ -243,7 +299,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (BuildingLod == 1 || BuildingLod == 2)
             {
                 var mesh = CreateCollisionTerrainMesh(Allocator);
-                if (!mesh.IsEmpty)
+                if (!mesh.IsEmpty && !Disposed)
                     BulletPhysics.AddChunk(Position.Xz(), mesh, Mesh.CollisionShapes, Mesh.Offsets);
                 mesh.Dispose();
             }
@@ -294,20 +350,19 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         private void PrepareForBuilding()
         {
-            IsBuilding = true;
             BuildedCompletely = false;
-            _currentNeedsRebuildCount = _needsRebuildCount;
+            _currentNeedsRebuildCount = Volatile.Read(ref _needsRebuildCount);
         }
 
-        private void FinishUpload(ChunkMeshBuildOutput Input, int BuildedLod)
+        private void FinishUpload(int BuildedLod)
         {
             this.BuildedLod = BuildedLod;
             BuildedWithStructures = true;
-            _needsRebuildCount -= _currentNeedsRebuildCount;
-            IsBuilding = false;
+            Interlocked.Add(ref _needsRebuildCount, -_currentNeedsRebuildCount);
         }
 
-        private void UploadMesh(IAllocator InputAllocator, ChunkMeshBuildOutput Input, int BuildingLod)
+        /* Returns true when the upload was queued and now owns the allocator. */
+        private bool UploadMesh(IAllocator InputAllocator, ChunkMeshBuildOutput Input, int BuildingLod)
         {
             using var profile = GenerationMetrics.Measure("prepare_upload");
             var meshInvalid = Input.StaticData.Colors.Count != Input.StaticData.Vertices.Count ||
@@ -316,9 +371,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
                               Input.StaticData.Extradata.Count != Input.StaticData.Vertices.Count;
             if (meshInvalid)
             {
+                /* Leave BuildedCompletely false so the watcher schedules another build. */
                 Log.WriteLine("Chunk index mismatch, skipping...");
-                InputAllocator.Dispose();
-                return;
+                BuildedCompletely = false;
+                Input.StaticData.Dispose();
+                Input.InstanceData.Dispose();
+                Input.WaterData.Dispose();
+                return false;
             }
 
             NativeMeshBounds.Compute(Input.StaticData, out var staticMin, out var staticMax);
@@ -338,8 +397,20 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 //Input.StaticData.UniqueVertices();
             }
 
+            Interlocked.Increment(ref _pendingUploads);
             DistributedExecuter.Execute(delegate
             {
+                /* Uploads and World.RemoveChunk both run on the main thread, so a disposed chunk is never re-added. */
+                if (Disposed)
+                {
+                    Input.StaticData.Dispose();
+                    Input.InstanceData.Dispose();
+                    Input.WaterData.Dispose();
+                    InputAllocator.Dispose();
+                    Interlocked.Decrement(ref _pendingUploads);
+                    return;
+                }
+
                 using var uploadProfile = GenerationMetrics.Measure("gpu_upload");
                 var staticResult = WorldRenderer.UpdateStatic(new Vector2(OffsetX, OffsetZ), Input.StaticData);
                 var instanceResult = WorldRenderer.UpdateInstance(new Vector2(OffsetX, OffsetZ), Input.InstanceData);
@@ -359,7 +430,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 Input.InstanceData.Dispose();
                 Input.WaterData.Dispose();
                 InputAllocator.Dispose();
+                Interlocked.Decrement(ref _pendingUploads);
             });
+            return true;
         }
 
         public Block GetBlockAt(int X, int Y, int Z)
@@ -370,13 +443,21 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public void SetBlockAt(int X, int Y, int Z, BlockType Type)
         {
-            _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z] =
-                new Block(Type, _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z].Density);
+            lock (_blocksLock)
+            {
+                _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z] =
+                    new Block(Type, _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z].Density);
+                /* Height and sparsity derive from the blocks; refresh them so queries and meshing see the edit. */
+                _terrainBuilder.Sparsity = null;
+                FillHeightCache(_blocks, false);
+            }
+
+            Interlocked.Increment(ref _needsRebuildCount);
         }
 
         public int GetHighestY(int X, int Z)
         {
-            return Volatile.Read(ref _heightCache)?[X * BoundsX + Z] ?? 0;
+            return Volatile.Read(ref _heightCache)?[X * BoundsZ + Z] ?? 0;
         }
 
         public float GetHighest(int X, int Z)
@@ -403,7 +484,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     Mesh.Elements.Add(Data[i]);
             }
 
-            _needsRebuildCount++;
+            Interlocked.Increment(ref _needsRebuildCount);
         }
 
         public void RemoveStaticElement(params VertexData[] Data)
@@ -416,7 +497,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     Mesh.Elements.Remove(Data[i]);
             }
 
-            _needsRebuildCount++;
+            Interlocked.Increment(ref _needsRebuildCount);
         }
 
         public void AddInstance(InstanceData Data, bool AffectedByLod = false)
@@ -424,7 +505,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (Mesh == null) throw new ArgumentException("Failed to add instance data ");
 
             StaticBuffer.AddInstance(Data, AffectedByLod);
-            _needsRebuildCount++;
+            Interlocked.Increment(ref _needsRebuildCount);
         }
 
         public void RemoveInstance(InstanceData Data)
@@ -432,7 +513,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (Mesh == null) throw new ArgumentException("Failed to remove instance data ");
 
             StaticBuffer.RemoveInstance(Data);
-            _needsRebuildCount++;
+            Interlocked.Increment(ref _needsRebuildCount);
         }
 
         public void AddCollisionShape(params CollisionShape[] Data)
@@ -588,9 +669,16 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private IEnumerator DisposeCoroutine()
         {
             var time = 0f;
-            while ((IsBuilding || IsGenerating) && time < 2.5f)
+            /* Workers always clear these flags in finally blocks, so this only waits on work that is actually running.
+             * Disposing early frees native noise and buffers that a worker may still be using. */
+            while (IsBuilding || IsGenerating || Volatile.Read(ref _pendingUploads) > 0)
             {
                 time += Time.DeltaTime;
+                if (time > 30f)
+                {
+                    Log.WriteLine($"Chunk ({OffsetX}, {OffsetZ}) is still busy 30s after being disposed, forcing disposal.");
+                    break;
+                }
                 yield return null;
             }
 

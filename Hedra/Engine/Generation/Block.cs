@@ -37,7 +37,8 @@ namespace Hedra.Engine.Generation
                 if (sign != 0 && sign != 1)
                     throw new ArgumentOutOfRangeException($"Sign should be either 1 or 0 but its '{sign}'");
 #endif
-                _bits = (ushort)(((_bits >> 11) << 11) | (sign << 11) | significant);
+                /* Keep only the type bits (12-15); keeping bit 11 made a positive block stay positive forever */
+                _bits = (ushort)(((_bits >> 12) << 12) | (sign << 11) | significant);
             }
         }
 

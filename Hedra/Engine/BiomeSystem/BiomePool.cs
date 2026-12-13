@@ -58,10 +58,11 @@ namespace Hedra.Engine.BiomeSystem
         {
             lock (_regionCache)
             {
-                var wSeed = World.Seed * 0.0001f;
+                /* Double precision: with seeds up to ~2e9 the float offset (~2e5) snapped lookups to a ~150 unit grid. */
+                var wSeed = World.Seed * 0.0001;
                 var query = _voronoiQuery ??= new VoronoiQuery(_voronoi);
-                var voronoiHeight = (float)query.GetValue(Position.X * .0001f + wSeed,
-                    Position.Z * .0001f + wSeed) * 100f;
+                var voronoiHeight = (float)query.GetValue(Position.X * .0001 + wSeed,
+                    Position.Z * .0001 + wSeed) * 100f;
 
                 var regionIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight, MaxRegionsPerBiome);
                 var biomeIndex = RandomDistribution.FirstIntForSeed((int)voronoiHeight + 421, _biomeDesigns.Length);
@@ -153,8 +154,8 @@ namespace Hedra.Engine.BiomeSystem
 
         public float VoronoiFormula(Vector3 Offset)
         {
-            var wSeed = World.Seed * 0.0001f;
-            return (float)_voronoi.GetValue(Offset.X * .0001f + wSeed, Offset.Z * .0001f + wSeed) * 100f;
+            var wSeed = World.Seed * 0.0001;
+            return (float)_voronoi.GetValue(Offset.X * .0001 + wSeed, Offset.Z * .0001 + wSeed) * 100f;
         }
 
         public Region GetPredominantBiome(Vector2 ChunkOffset)

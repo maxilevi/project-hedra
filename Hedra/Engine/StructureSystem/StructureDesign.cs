@@ -42,7 +42,8 @@ namespace Hedra.Engine.StructureSystem
 
         protected static Random BuildRng(CollidableStructure Structure)
         {
-            return new Random((int)(Structure.Position.X / 11 * (Structure.Position.Z / 13)));
+            /* The old (x / 11) * (z / 13) seed was 0 on both axes, symmetric, and overflowed far from the origin. */
+            return new Random(Unique.GenerateSeed(Structure.Position.Xz()) ^ 0x5bd1e995);
         }
 
         public bool PlaceDesign(Vector2 ChunkPosition, RandomDistribution Distribution, Region Biome, CollidableStructure[] Items,
@@ -63,7 +64,8 @@ namespace Hedra.Engine.StructureSystem
                     World.StructureHandler.AddStructure(item);
                     var handler = World.StructureHandler;
                     if (DeferGeometry && AllowDeferredGeometry)
-                        World.Builder.ProcessStructure(() => { if (!item.Disposed) handler.Build(item); });
+                        World.Builder.ProcessStructure(() => { if (!item.Disposed) handler.Build(item); },
+                            item.Position.Xz(), Math.Max(PlateauRadius, SearchRadius));
                     else handler.Build(item);
                     return true;
                 }

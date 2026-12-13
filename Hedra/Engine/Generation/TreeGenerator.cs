@@ -29,9 +29,30 @@ namespace Hedra.Engine.Generation
             _forestFrequency = Rng.NextFloat() * 0.004f + 0.00025f;
         }
         
-        private readonly Vector3[] _previousTrees = new Vector3[8];
+        /* Recently placed trees within one placement pass. Each chunk owns its history: a shared array was raced by
+         * every generation worker and made forests depend on which chunk happened to generate last. */
+        public sealed class SpacingHistory
+        {
+            private readonly Vector3[] _positions = new Vector3[8];
+            private int _count;
 
-        public PlacementObject CanGenerateTree(Vector3 Position, Region BiomeRegion)
+            public bool IsTooClose(Vector3 Position, float Spacing)
+            {
+                for (var i = 0; i < _count; i++)
+                    if ((Position - _positions[i]).LengthSquared() < Spacing * Spacing)
+                        return true;
+                return false;
+            }
+
+            public void Push(Vector3 Position)
+            {
+                for (var i = _positions.Length - 1; i > 0; i--) _positions[i] = _positions[i - 1];
+                _positions[0] = Position;
+                if (_count < _positions.Length) _count++;
+            }
+        }
+
+        public PlacementObject CanGenerateTree(Vector3 Position, Region BiomeRegion, SpacingHistory History)
         {
             var underChunk = World.GetChunkAt(Position);
             if (underChunk == null) return default;
@@ -50,13 +71,8 @@ namespace Hedra.Engine.Generation
 
             spaceBetween += BiomeRegion.Trees.PrimaryDesign.Spacing;
 
-            for (var i = 0; i < _previousTrees.Length; i++)
-                if ((Position - _previousTrees[i]).LengthSquared() < spaceBetween * spaceBetween)
-                    return default;
-
-            for (var i = _previousTrees.Length - 1; i > 0; i--) _previousTrees[i] = _previousTrees[i - 1];
-
-            _previousTrees[0] = Position;
+            if (History.IsTooClose(Position, spaceBetween)) return default;
+            History.Push(Position);
 
             return new PlacementObject
             {

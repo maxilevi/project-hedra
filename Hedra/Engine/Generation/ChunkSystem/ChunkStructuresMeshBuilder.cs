@@ -43,16 +43,8 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public ChunkMeshBuildOutput AddStructuresMeshes(IAllocator Allocator, ChunkMeshBuildOutput Input, int Lod)
         {
-            List<VertexData> staticElements;
-            try
-            {
-                staticElements = _parent.StaticElements.ToList();
-            }
-            catch (ArgumentOutOfRangeException e)
-            {
-                Log.WriteLine(e.Message);
-                return null;
-            }
+            /* Snapshot taken under the element lock, so generation threads can keep adding elements. */
+            var staticElements = _parent.StaticElements;
 
             for (var i = 0; i < staticElements.Count; i++)
             {
@@ -139,7 +131,12 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var model = element.OriginalMesh.NativeClone(Allocator);
             model.Transform(element.TransMatrix);
 
-            SetColor(model, element, Index);
+            if (!SetColor(model, element, Index))
+            {
+                /* The instance was removed for a cache mismatch; skip it instead of aborting the whole build. */
+                model.Dispose();
+                return;
+            }
             SetExtraData(model, element);
             if (SimplificationThreshold > 0 && SimplificationThreshold < 1f)
             {
@@ -281,13 +278,13 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     $"Vertex '{Model.Extradata.Count}' and color '{Model.Colors.Count}' mismatch");
         }
 
-        private unsafe void SetColor(NativeVertexData Model, InstanceData Element, int Index)
+        private unsafe bool SetColor(NativeVertexData Model, InstanceData Element, int Index)
         {
             var replacement = Element.ColorCache != null && CacheManager.CachedColors.ContainsKey(Element.ColorCache)
                 ? CacheManager.CachedColors[Element.ColorCache]
                 : Element.Colors;
 
-            if (replacement == null) return;
+            if (replacement == null) return true;
             Model.Colors.Clear();
             Model.Colors.AddRange(replacement);
 
@@ -304,11 +301,12 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 _parent.RemoveInstance(Element);
                 Log.WriteLine(
                     $"Removed instance data '{Model.Name}' because of mismatch. ({Model.Colors.Count}|{Model.Vertices.Count})");
-                return;
+                return false;
                 //throw new ArgumentOutOfRangeException($"Color '{Model.Colors.Count}' and vertices '{Model.Vertices.Count}' mismatch. This is probably a cache collision");
             }
 
             if (Element.GraduateColor) Model.GraduateColor(Vector3.UnitY);
+            return true;
         }
 
         private static unsafe void SetExtraData(NativeVertexData Model, InstanceData Element)

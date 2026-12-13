@@ -279,10 +279,7 @@ namespace Hedra.Engine.Generation
 
             Highlighter.Reset();
 
-            lock (TreeGenerator)
-            {
-                TreeGenerator = new TreeGenerator(rng);
-            }
+            TreeGenerator = new TreeGenerator(rng);
 
             lock (SearcheableChunks)
             {
@@ -396,11 +393,9 @@ namespace Hedra.Engine.Generation
         {
             lock (_worldObjectsLock)
             {
-                if (!_worldObjects.Contains(WorldObject)) return;
-                _worldObjects.Remove(WorldObject);
+                if (!_worldObjects.Remove(WorldObject)) return;
+                _itemsCache = null;
             }
-
-            _isWorldObjectCacheDirty = true;
         }
 
         public void AddChunk(Chunk Chunk)
@@ -412,20 +407,18 @@ namespace Hedra.Engine.Generation
                     lock (_chunks)
                     {
                         _chunks.Add(Chunk);
+                        _chunksCache = null;
                     }
 
                     SearcheableChunks.Add(new Vector2(Chunk.OffsetX, Chunk.OffsetZ), Chunk);
                 }
             }
-
-            _isChunksCacheDirty = true;
         }
 
         public void RemoveChunk(Chunk Chunk)
         {
             if (Chunk == null) return;
 
-            _isChunksCacheDirty = true;
             WorldRenderer.Remove(new Vector2(Chunk.OffsetX, Chunk.OffsetZ));
 
             var entities = Entities;
@@ -453,8 +446,9 @@ namespace Hedra.Engine.Generation
                 }
 
                 var itemPosition = items[i].Position;
-                if (itemPosition.X < Chunk.OffsetX + Chunk.Width && itemPosition.X > Chunk.OffsetX &&
-                    itemPosition.Z < Chunk.OffsetZ + Chunk.Width && itemPosition.Z > Chunk.OffsetZ)
+                /* Half-open bounds: objects on the chunk's min edge belong to this chunk */
+                if (itemPosition.X < Chunk.OffsetX + Chunk.Width && itemPosition.X >= Chunk.OffsetX &&
+                    itemPosition.Z < Chunk.OffsetZ + Chunk.Width && itemPosition.Z >= Chunk.OffsetZ)
                     items[i].Dispose();
             }
 
@@ -463,6 +457,7 @@ namespace Hedra.Engine.Generation
             lock (_chunks)
             {
                 _chunks.Remove(Chunk);
+                _chunksCache = null;
             }
 
             lock (SearcheableChunks)
@@ -508,14 +503,16 @@ namespace Hedra.Engine.Generation
         public Vector3 ToBlockSpace(Vector3 Vec3)
         {
             var chunkSpace = ToChunkSpace(Vec3);
-            var x = (int)Math.Abs(Math.Floor((Vec3.X - chunkSpace.X) / Chunk.BlockSize));
-            var z = (int)Math.Abs(Math.Floor((Vec3.Z - chunkSpace.Y) / Chunk.BlockSize));
+            /* The local offset is in [0, Width); clamp guards float rounding right below a chunk border */
+            var x = Math.Clamp((int)Math.Floor((Vec3.X - chunkSpace.X) / Chunk.BlockSize), 0, Chunk.BoundsX - 1);
+            var z = Math.Clamp((int)Math.Floor((Vec3.Z - chunkSpace.Y) / Chunk.BlockSize), 0, Chunk.BoundsZ - 1);
             return new Vector3(x, Math.Min(Vec3.Y / Chunk.BlockSize, Chunk.Height - 1), z);
         }
 
         public Vector2 ToChunkSpace(Vector3 Vec3)
         {
-            return new Vector2(((int)Vec3.X >> 7) << 7, ((int)Vec3.Z >> 7) << 7);
+            /* Floor, not truncate: (int)-0.5f is 0, which would put x in (-1, 0) in chunk 0 instead of chunk -128 */
+            return new Vector2(((int)MathF.Floor(Vec3.X) >> 7) << 7, ((int)MathF.Floor(Vec3.Z) >> 7) << 7);
         }
 
         public Chunk GetChunkAt(Vector3 Coordinates)
@@ -563,9 +560,8 @@ namespace Hedra.Engine.Generation
                 if (_worldObjects.Contains(WorldObject))
                     throw new ArgumentException("WorldObject already exists in this world.");
                 _worldObjects.Add(WorldObject);
+                _itemsCache = null;
             }
-
-            _isWorldObjectCacheDirty = true;
         }
 
         public WorldItem DropItem(Item ItemSpec, Vector3 Position)
@@ -680,21 +676,32 @@ namespace Hedra.Engine.Generation
 
         public float NearestWaterBlock(Vector3 Position, float SearchRange, out Vector3 WaterPosition)
         {
-            var nearest = Math.Pow(SearchRange + 1, 2);
+            var nearest = (SearchRange + 1) * (SearchRange + 1);
             WaterPosition = Vector3.Zero;
             for (var x = -1; x < 2; x++)
             for (var z = -1; z < 2; z++)
             {
                 var chunk = World.GetChunkAt(Position + new Vector3(x, 0, z) * Chunk.Width);
                 if (chunk == null || !chunk.BuildedWithStructures || !chunk.HasWater) continue;
-                var dist = NearestWaterBlockOnChunk(chunk, Position, out WaterPosition);
-                if (dist < nearest) nearest = dist;
+                var dist = NearestWaterBlockSquared(chunk, Position, out var chunkWater);
+                if (dist < nearest)
+                {
+                    nearest = dist;
+                    WaterPosition = chunkWater;
+                }
             }
 
-            return (float)Math.Sqrt(nearest);
+            return MathF.Sqrt(nearest);
         }
 
-        public unsafe float NearestWaterBlockOnChunk(Chunk Chunk, Vector3 Position, out Vector3 WaterPosition)
+        /* Returns the horizontal distance (not squared) to the closest water block in the chunk */
+        public float NearestWaterBlockOnChunk(Chunk Chunk, Vector3 Position, out Vector3 WaterPosition)
+        {
+            var nearest = NearestWaterBlockSquared(Chunk, Position, out WaterPosition);
+            return nearest == float.MaxValue ? float.MaxValue : MathF.Sqrt(nearest);
+        }
+
+        private unsafe float NearestWaterBlockSquared(Chunk Chunk, Vector3 Position, out Vector3 WaterPosition)
         {
             var nearest = float.MaxValue;
             WaterPosition = Vector3.Zero;
@@ -705,9 +712,13 @@ namespace Hedra.Engine.Generation
                 var positions = Chunk.GetWaterPositions(allocator);
                 for (var i = 0; i < positions.Length; i++)
                 {
-                    WaterPosition = positions[i].ToVector3() * Chunk.BlockSize + Chunk.Position;
-                    var dist = (WaterPosition - Position).Xz().LengthSquared();
-                    if (dist < nearest) nearest = dist;
+                    var candidate = positions[i].ToVector3() * Chunk.BlockSize + Chunk.Position;
+                    var dist = (candidate - Position).Xz().LengthSquared();
+                    if (dist < nearest)
+                    {
+                        nearest = dist;
+                        WaterPosition = candidate;
+                    }
                 }
             }
 
@@ -808,7 +819,7 @@ namespace Hedra.Engine.Generation
 
         #region Propierties
 
-        private bool _isChunksCacheDirty = true;
+        /* Snapshots are cleared under the same lock that mutates the set, so a concurrent add can never be lost. */
         private readonly HashSet<Chunk> _chunks;
         private ReadOnlyCollection<Chunk> _chunksCache;
 
@@ -816,25 +827,16 @@ namespace Hedra.Engine.Generation
         {
             get
             {
-                if (_isChunksCacheDirty)
+                var cache = Volatile.Read(ref _chunksCache);
+                if (cache != null) return cache;
+                lock (_chunks)
                 {
-                    lock (_chunks)
-                    {
-                        _chunksCache = _chunks.ToArray().ToList().AsReadOnly();
-                    }
-
-                    _isChunksCacheDirty = false;
-                }
-
-                lock (_chunksCache)
-                {
-                    return _chunksCache;
+                    return _chunksCache ??= _chunks.ToList().AsReadOnly();
                 }
             }
         }
 
 
-        private bool _isWorldObjectCacheDirty = true;
         private readonly HashSet<IWorldObject> _worldObjects;
         private IWorldObject[] _itemsCache;
 
@@ -842,19 +844,11 @@ namespace Hedra.Engine.Generation
         {
             get
             {
-                if (_isWorldObjectCacheDirty)
+                var cache = Volatile.Read(ref _itemsCache);
+                if (cache != null) return cache;
+                lock (_worldObjectsLock)
                 {
-                    lock (_worldObjects)
-                    {
-                        _itemsCache = _worldObjects.ToArray();
-                    }
-
-                    _isWorldObjectCacheDirty = false;
-                }
-
-                lock (_itemsCache)
-                {
-                    return _itemsCache;
+                    return _itemsCache ??= _worldObjects.ToArray();
                 }
             }
         }

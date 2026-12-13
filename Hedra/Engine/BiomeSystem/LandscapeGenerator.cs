@@ -391,9 +391,8 @@ namespace Hedra.Engine.BiomeSystem
             {
                 var density = source[i].Density;
                 var significant = Math.Min((int)Math.Abs(density * 100), 2047);
-                // Match the existing Type/Density setters, including their retained
-                // sign bit when a previously populated output buffer is supplied.
-                Blocks[i]._bits = (ushort)(((byte)source[i].Type << 12) | (Blocks[i]._bits & 0x800)
+                // Same encoding as the Type/Density setters: type, sign, magnitude.
+                Blocks[i]._bits = (ushort)(((byte)source[i].Type << 12)
                     | ((density < 0 ? 0 : 1) << 11) | significant);
                 if (source[i].Type == BlockType.Water)
                 {
@@ -832,6 +831,7 @@ namespace Hedra.Engine.BiomeSystem
                 World.WorldBuilding.Groundworks, World.WorldBuilding.Plateaux);
             var plateaus = candidates.TreePlateaus;
             var groundworks = candidates.TreeGroundworks;
+            var treeSpacing = new TreeGenerator.SpacingHistory();
             for (var _x = 0; _x < Chunk.BoundsX; _x++)
             for (var _z = 0; _z < Chunk.BoundsZ; _z++)
             {
@@ -867,7 +867,7 @@ namespace Hedra.Engine.BiomeSystem
 
                 var region = Cache.GetRegion(realPosition);
                 var noise = World.GetNoise(realPosition.X * 0.005f, realPosition.Z * 0.005f);
-                var placementObject = World.TreeGenerator.CanGenerateTree(realPosition, region);
+                var placementObject = World.TreeGenerator.CanGenerateTree(realPosition, region, treeSpacing);
                 if (!placementObject.Placed) continue;
                 World.TreeGenerator.GenerateTree(placementObject, region, region.Trees.GetDesign((int)(noise * 10000)));
             }
