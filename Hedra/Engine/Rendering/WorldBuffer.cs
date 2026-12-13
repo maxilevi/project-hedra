@@ -159,18 +159,26 @@ namespace Hedra.Engine.Rendering
         {
             if (this.Data == null) return false;
             Data.AssertTriangulated();
+            var lockWait = Hedra.Engine.Generation.GenerationMetrics.Measure("gpu_upload_lock_wait");
             lock (_lock)
             {
-                if (!_chunkDict.ContainsKey(Offset))
-                    AddNew(Offset, Data);
-                else
-                    AddExisting(Offset, Data);
+                lockWait.Dispose();
+                using (Hedra.Engine.Generation.GenerationMetrics.Measure("gpu_upload_pool_write"))
+                {
+                    if (!_chunkDict.ContainsKey(Offset))
+                        AddNew(Offset, Data);
+                    else
+                        AddExisting(Offset, Data);
+                }
 
                 if (Comparer == null) throw new ArgumentException("No comparer has been set.");
 
-                _chunkPairs = _chunkDict.ToList();
-                _commandOrder = null;
-                _chunkPairs.Sort(Comparer);
+                using (Hedra.Engine.Generation.GenerationMetrics.Measure("gpu_upload_sort"))
+                {
+                    _chunkPairs = _chunkDict.ToList();
+                    _commandOrder = null;
+                    _chunkPairs.Sort(Comparer);
+                }
             }
 
             return true;
