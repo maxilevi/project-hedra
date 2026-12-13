@@ -47,6 +47,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private readonly Block[] _blocks;
         private int _currentNeedsRebuildCount;
         private byte[] _heightCache;
+        private ChunkColumnExtents? _columnExtents;
         private int _needsRebuildCount;
         private int _pendingUploads;
         private int _disposed;
@@ -144,6 +145,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
             }
         }
 
+        /* Null until blocks are generated */
+        public ChunkColumnExtents? ColumnExtents => Disposed ? null : _columnExtents;
+
         public int MaximumHeight => _terrainBuilder.Sparsity?.MaximumHeight ?? BoundsY - 1;
         public int MinimumHeight => _terrainBuilder.Sparsity?.MinimumHeight ?? 0;
 
@@ -187,6 +191,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     var details = Landscape.GenerateBlocks(_blocks);
                     IsRiverConstant = details.IsRiverConstant;
                     FillHeightCache(_blocks);
+                    _columnExtents = ChunkColumnExtents.Build(_blocks);
                 }
             }
             finally
@@ -450,6 +455,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 /* Height and sparsity derive from the blocks; refresh them so queries and meshing see the edit. */
                 _terrainBuilder.Sparsity = null;
                 FillHeightCache(_blocks, false);
+                _columnExtents = ChunkColumnExtents.Build(_blocks);
             }
 
             Interlocked.Increment(ref _needsRebuildCount);

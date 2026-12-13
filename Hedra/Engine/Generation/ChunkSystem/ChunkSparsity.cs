@@ -72,7 +72,49 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public static ChunkSparsity From(Chunk Parent)
         {
+            var sparsity = CalculateFromExtents(Parent, out var complete) ?? CalculateSparsity(Parent, out complete);
+            return Create(sparsity, complete);
+        }
+
+        /* Reference implementation: scans every block column. Kept for tests and as the fallback. */
+        public static ChunkSparsity FromBlockScan(Chunk Parent)
+        {
             var sparsity = CalculateSparsity(Parent, out var complete);
+            return Create(sparsity, complete);
+        }
+
+        /* Combines the four precomputed column groups; returns null when the parent has no extents yet. */
+        private static Vector2? CalculateFromExtents(Chunk Parent, out bool Complete)
+        {
+            Complete = true;
+            var own = Parent.ColumnExtents;
+            if (own == null) return null;
+            var lowest = own.Value.All.Lowest;
+            var highest = own.Value.All.Highest;
+
+            void Add(Chunk Neighbour, Func<ChunkColumnExtents, (int Lowest, int Highest)> Select, ref bool IsComplete)
+            {
+                var extents = Neighbour == null || !Neighbour.Landscape.BlocksSetted ? null : Neighbour.ColumnExtents;
+                if (extents == null)
+                {
+                    IsComplete = false;
+                    return;
+                }
+
+                var range = Select(extents.Value);
+                if (range.Lowest < lowest) lowest = range.Lowest;
+                if (range.Highest > highest) highest = range.Highest;
+            }
+
+            Add(World.GetChunkByOffset(Parent.OffsetX + Chunk.Width, Parent.OffsetZ), E => E.RowX0, ref Complete);
+            Add(World.GetChunkByOffset(Parent.OffsetX, Parent.OffsetZ + Chunk.Width), E => E.RowZ0, ref Complete);
+            Add(World.GetChunkByOffset(Parent.OffsetX + Chunk.Width, Parent.OffsetZ + Chunk.Width), E => E.Corner,
+                ref Complete);
+            return new Vector2(Math.Max(0, lowest - 2), Math.Min(highest + 2, Chunk.Height - 1));
+        }
+
+        private static ChunkSparsity Create(Vector2 sparsity, bool complete)
+        {
             if (!complete)
                 /* Without every neighbour, fall back to the full column range so nothing is clipped. */
                 return new ChunkSparsity

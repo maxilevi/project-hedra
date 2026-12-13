@@ -152,6 +152,33 @@ namespace HedraTests.Generation
             Assert.AreEqual(16, checker.RegisterRange(a, -2, 2).Count, "Released offsets are sampled again");
         }
 
+        [TestCase("flat")]
+        [TestCase("hills")]
+        [TestCase("caves")]
+        [TestCase("tall_caves")]
+        [TestCase("water")]
+        [TestCase("water_caves")]
+        [TestCase("high_water")]
+        [TestCase("water_missing")]
+        [TestCase("materials")]
+        public void SparsityFromColumnExtentsMatchesBlockScan(string Shape)
+        {
+            using var terrain = new HedraTests.Rendering.HeadlessTerrainFixture(Shape);
+            var expected = ChunkSparsity.FromBlockScan(terrain.Parent);
+            foreach (var chunk in World.Provider.SearcheableChunks.Values)
+            {
+                var blocks = (Block[])typeof(Chunk).GetField("_blocks",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(chunk);
+                HedraTests.Rendering.HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "_columnExtents",
+                    (ChunkColumnExtents?)ChunkColumnExtents.Build(blocks));
+            }
+
+            var actual = ChunkSparsity.From(terrain.Parent);
+            Assert.AreEqual(expected.IsComplete, actual.IsComplete);
+            Assert.AreEqual(expected.MinimumHeight, actual.MinimumHeight);
+            Assert.AreEqual(expected.MaximumHeight, actual.MaximumHeight);
+        }
+
         [Test]
         public void TransientKeysReleaseOnlyTheirOwnReferences()
         {
