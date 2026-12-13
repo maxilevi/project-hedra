@@ -275,6 +275,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     /* Before PrepareForBuilding, so the rebuild requests these plants raise are consumed by this build */
                     lock (_blocksLock) Landscape.PlaceLodPlants(_regionCache);
                 PrepareForBuilding();
+                using var lodProfile = GenerationMetrics.Measure(MeshLodPhase(buildingLod));
                 allocator = new ResizableHeapAllocator(Allocator.Megabyte * 128, Allocator.Megabyte * 16);
                 SetupCollider(allocator, buildingLod);
                 if (!allocator.IsEmpty) throw new ArgumentOutOfRangeException("Detected memory leak");
@@ -300,6 +301,11 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 Interlocked.Exchange(ref _isBuilding, 0);
             }
         }
+
+        private static string MeshLodPhase(int Lod) => Lod switch
+        {
+            1 => "mesh_lod1", 2 => "mesh_lod2", 4 => "mesh_lod4", 8 => "mesh_lod8", _ => "mesh_lod_other"
+        };
 
         private void SetupCollider(IAllocator Allocator, int BuildingLod)
         {

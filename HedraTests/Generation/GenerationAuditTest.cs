@@ -179,6 +179,43 @@ namespace HedraTests.Generation
             Assert.AreEqual(expected.MaximumHeight, actual.MaximumHeight);
         }
 
+        [TestCase("flat")]
+        [TestCase("hills")]
+        [TestCase("caves")]
+        [TestCase("tall_caves")]
+        [TestCase("water")]
+        [TestCase("materials")]
+        public void CoarseLodMeshesAreValidAndSmaller(string Shape)
+        {
+            Hedra.Engine.Game.GameLoader.LoadArchitectureSpecificFilesIfNecessary(Hedra.Engine.Game.GameLoader.AppPath);
+            using var terrain = new HedraTests.Rendering.HeadlessTerrainFixture(Shape);
+            using var allocator = new Hedra.Framework.ResizableHeapAllocator(
+                Hedra.Framework.Allocator.Megabyte * 128, Hedra.Framework.Allocator.Megabyte * 4);
+            var full = terrain.Builder.CreateTerrainMesh(allocator, 1, terrain.Cache);
+            var fullTriangles = full.StaticData.Indices.Count / 3;
+            full.Dispose();
+            foreach (var lod in new[] { 4, 8 })
+            {
+                var output = terrain.Builder.CreateTerrainMesh(allocator, lod, terrain.Cache);
+                var data = output.StaticData;
+                Assert.False(output.Failed);
+                Assert.AreEqual(data.Vertices.Count, data.Colors.Count);
+                Assert.AreEqual(data.Vertices.Count, data.Normals.Count);
+                Assert.AreEqual(data.Vertices.Count, data.Extradata.Count);
+                Assert.AreEqual(0, data.Indices.Count % 3);
+                for (var i = 0; i < data.Indices.Count; i++) Assert.Less((int)data.Indices[i], data.Vertices.Count);
+                for (var i = 0; i < data.Vertices.Count; i++)
+                {
+                    var v = data.Vertices[i];
+                    Assert.False(float.IsNaN(v.X) || float.IsNaN(v.Y) || float.IsNaN(v.Z));
+                    Assert.That(v.X, Is.InRange(-0.01f, Chunk.Width + 0.01f));
+                    Assert.That(v.Z, Is.InRange(-0.01f, Chunk.Width + 0.01f));
+                }
+                if (fullTriangles > 0) Assert.Less(data.Indices.Count / 3, fullTriangles, $"LOD {lod}");
+                output.Dispose();
+            }
+        }
+
         [Test]
         public void TransientKeysReleaseOnlyTheirOwnReferences()
         {

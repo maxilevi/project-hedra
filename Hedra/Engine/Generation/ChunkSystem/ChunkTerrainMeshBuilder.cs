@@ -108,19 +108,94 @@ namespace Hedra.Engine.Generation.ChunkSystem
             }
         }
 
+        /* Marching cubes step per LOD. Far chunks used to run full resolution marching cubes and then decimate,
+         * so LOD 8 cost more than LOD 4 (14 ms vs 10 ms per mesh). A step of Lod / 2 already lands near the
+         * decimation targets (1/4 and 1/16 of the cells for 0.125 and 0.075 of the triangles). */
+        public static int MeshStep(int Lod) => Lod >= 4 ? Lod / 2 : 1;
+
         public ChunkMeshBuildOutput CreateTerrainMesh(IAllocator Allocator, int Lod, RegionCache Cache)
         {
-            var output = CreateTerrain(Allocator, Lod, Cache, true, true, BuildIndexed: _useOptimizedTraversal);
+            var step = MeshStep(Lod);
+            var output = step == 1
+                ? CreateTerrain(Allocator, Lod, Cache, true, true, BuildIndexed: _useOptimizedTraversal)
+                : CreateTerrain(Allocator, Lod, Cache, true, true, step, 1, BuildIndexed: false);
             output.StaticData.Extradata.Set(0f, output.StaticData.Vertices.Count);
 
-            Simplify(Allocator, output.StaticData, Lod, _useOptimizedTraversal);
+            if (step == 1)
+                Simplify(Allocator, output.StaticData, LODMap[Lod], _useOptimizedTraversal);
+            else
+            {
+                /* Decimate only what the coarser step has not already removed */
+                var ratio = LODMap[Lod] * step * step;
+                if (ratio < 1f) Simplify(Allocator, output.StaticData, ratio, false);
+                /* Coarse borders do not match finer neighbours; hang skirts below them to hide the cracks */
+                AddSkirts(output.StaticData, step * BlockSize * 2f);
+            }
 
             output.StaticData.Translate(new Vector3(OffsetX, 0, OffsetZ));
             output.WaterData.Translate(new Vector3(OffsetX, 0, OffsetZ));
             return output;
         }
 
-        private static void Simplify(IAllocator Allocator, NativeVertexData Data, int Lod, bool AlreadyIndexed)
+        /* For every triangle edge lying on a chunk border, adds a vertical quad (both windings) hanging below it. */
+        internal static void AddSkirts(NativeVertexData Data, float Depth)
+        {
+            using var profile = GenerationMetrics.Measure("terrain_skirts");
+            const float epsilon = 0.01f;
+            var max = (float)Chunk.Width;
+
+            static int Border(Vector3 V, float Max)
+            {
+                if (Math.Abs(V.X) < epsilon) return 1;
+                if (Math.Abs(V.X - Max) < epsilon) return 2;
+                if (Math.Abs(V.Z) < epsilon) return 3;
+                if (Math.Abs(V.Z - Max) < epsilon) return 4;
+                return 0;
+            }
+
+            static Vector3 Outward(int Side) => Side switch
+            {
+                1 => -Vector3.UnitX, 2 => Vector3.UnitX, 3 => -Vector3.UnitZ, _ => Vector3.UnitZ
+            };
+
+            var triangleIndices = Data.Indices.Count;
+            for (var t = 0; t + 2 < triangleIndices; t += 3)
+            for (var e = 0; e < 3; e++)
+            {
+                var ia = (int)Data.Indices[t + e];
+                var ib = (int)Data.Indices[t + (e + 1) % 3];
+                var a = Data.Vertices[ia];
+                var b = Data.Vertices[ib];
+                var side = Border(a, max);
+                if (side == 0 || side != Border(b, max) || a == b) continue;
+                /* An edge on a corner can match two sides; requiring the same first match is enough here */
+                var colorA = Data.Colors[ia];
+                var colorB = Data.Colors[ib];
+                var normal = Outward(side);
+                var start = (uint)Data.Vertices.Count;
+                var down = new Vector3(0, Depth, 0);
+                Data.Vertices.Add(a);
+                Data.Vertices.Add(b);
+                Data.Vertices.Add(b - down);
+                Data.Vertices.Add(a - down);
+                for (var i = 0; i < 4; i++)
+                {
+                    Data.Normals.Add(normal);
+                    Data.Extradata.Add(0f);
+                }
+                Data.Colors.Add(colorA);
+                Data.Colors.Add(colorB);
+                Data.Colors.Add(colorB);
+                Data.Colors.Add(colorA);
+                /* Both windings, so the skirt shows from either side regardless of the edge direction */
+                Data.Indices.Add(start); Data.Indices.Add(start + 1); Data.Indices.Add(start + 2);
+                Data.Indices.Add(start); Data.Indices.Add(start + 2); Data.Indices.Add(start + 3);
+                Data.Indices.Add(start); Data.Indices.Add(start + 2); Data.Indices.Add(start + 1);
+                Data.Indices.Add(start); Data.Indices.Add(start + 3); Data.Indices.Add(start + 2);
+            }
+        }
+
+        private static void Simplify(IAllocator Allocator, NativeVertexData Data, float Ratio, bool AlreadyIndexed)
         {
             using var profile = GenerationMetrics.Measure("terrain_simplify");
             if (!AlreadyIndexed)
@@ -129,7 +204,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             uint[] border;
             using (GenerationMetrics.Measure("terrain_border"))
                 border = detector.ProcessEntireBorder(Data, Vector3.Zero, new Vector3(Chunk.Width, 0, Chunk.Width));
-            using (GenerationMetrics.Measure("terrain_decimate")) MeshOptimizer.Simplify(Allocator, Data, border, LODMap[Lod]);
+            using (GenerationMetrics.Measure("terrain_decimate")) MeshOptimizer.Simplify(Allocator, Data, border, Ratio);
             using (GenerationMetrics.Measure("terrain_flatten")) Data.Flat(Allocator);
         }
 
