@@ -171,29 +171,30 @@ namespace Hedra.Engine.Player
             _targetZoomOut = _player.IsMoving && !_player.IsUnderwater ? _player.Orientation * 2.0f : Vector3.Zero;
             if (DefaultDelegate == PositionDelegate)
                 _targetZoomOut += _player.IsJumping ? Vector3.UnitY * 2f : Vector3.Zero;
-            _interpolatedZoomOut = Mathf.Lerp(_interpolatedZoomOut, _targetZoomOut, Time.DeltaTime * 2f);
+            _interpolatedZoomOut = Mathf.Lerp(_interpolatedZoomOut, _targetZoomOut,
+                Mathf.SmoothFactor(2f, Time.DeltaTime));
             _interpolatedPosition = PositionDelegate() - _interpolatedZoomOut;
-            Pitch = GameSettings.SmoothCamera
-                ? Mathf.Lerp(Pitch, TargetPitch, Time.IndependentDeltaTime * 16f)
-                : TargetPitch;
-            Yaw = GameSettings.SmoothCamera ? Mathf.Lerp(Yaw, TargetYaw, Time.IndependentDeltaTime * 16f) : TargetYaw;
+            // Unclamped "dt * speed" lerps overshoot on frame hitches (e.g. the frame a menu is built),
+            // which is what made the camera jerk when opening interfaces.
+            var rotationFactor = Mathf.SmoothFactor(16f, Time.IndependentDeltaTime);
+            Pitch = GameSettings.SmoothCamera ? Mathf.Lerp(Pitch, TargetPitch, rotationFactor) : TargetPitch;
+            // Follow the shortest arc so a TargetYaw that differs by a multiple of 2*PI
+            // (wrapping, restored interface state) does not spin the camera a full turn.
+            Yaw = GameSettings.SmoothCamera
+                ? Mathf.LerpAngle(Yaw, TargetYaw, rotationFactor)
+                : TargetYaw;
             Distance = Mathf.Lerp(Distance, TargetDistance + AddedDistance * Time.TimeScale,
-                Time.IndependentDeltaTime * 3f);
+                Mathf.SmoothFactor(3f, Time.IndependentDeltaTime));
         }
 
         private void ClampYaw()
         {
-            if (TargetYaw > Math.PI * 2f)
-            {
-                TargetYaw -= (float)Math.PI * 2f;
-                Yaw -= (float)Math.PI * 2f;
-            }
+            const float tau = (float)(Math.PI * 2f);
+            if (TargetYaw > tau) TargetYaw -= tau;
+            if (TargetYaw < -tau) TargetYaw += tau;
 
-            if (TargetYaw < -Math.PI * 2f)
-            {
-                TargetYaw += (float)Math.PI * 2f;
-                Yaw += (float)Math.PI * 2f;
-            }
+            // Keep the smoothed yaw on the same turn as its target so the two never drift apart by 2*PI.
+            Yaw = TargetYaw - Mathf.DeltaAngle(Yaw, TargetYaw);
         }
 
         public override void OnMouseWheel(object Sender, MouseWheelEventArgs E)

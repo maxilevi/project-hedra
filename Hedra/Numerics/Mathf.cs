@@ -126,6 +126,36 @@ namespace Hedra.Numerics
             return (1 - T) * F1 + T * F2;
         }
 
+        /// <summary>
+        ///     Signed shortest difference To - From, in radians, within [-PI, PI].
+        /// </summary>
+        public static float DeltaAngle(float From, float To)
+        {
+            const float tau = (float)(Math.PI * 2);
+            var delta = (To - From) % tau;
+            if (delta > Math.PI) delta -= tau;
+            else if (delta < -Math.PI) delta += tau;
+            return delta;
+        }
+
+        /// <summary>
+        ///     Interpolates between two angles in radians along the shortest arc. T is clamped to [0, 1].
+        ///     The result stays continuous with From, so it can be fed back without 2*PI jumps.
+        /// </summary>
+        public static float LerpAngle(float From, float To, float T)
+        {
+            return From + DeltaAngle(From, To) * Clamp(T, 0f, 1f);
+        }
+
+        /// <summary>
+        ///     Frame-rate independent smoothing factor in [0, 1) for "value = Lerp(value, target, factor)".
+        ///     Equivalent to Speed * DeltaTime for small frames but never overshoots on long ones.
+        /// </summary>
+        public static float SmoothFactor(float Speed, float DeltaTime)
+        {
+            return 1f - (float)Math.Exp(-Speed * Math.Max(DeltaTime, 0f));
+        }
+
         public static Vector2 ScaleGui(Vector2 TargetResolution, Vector2 Size)
         {
             return DivideVector(TargetResolution * Size,

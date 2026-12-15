@@ -15,8 +15,8 @@ namespace Hedra.Engine.StructureSystem.VillageSystem
         private readonly Vector3 _rotationAxis;
         private readonly CollisionShape _shape;
         private float _angle;
-        private Quaternion _currentRotation;
-        private Quaternion _targetRotation;
+        private Quaternion _currentRotation = Quaternion.Identity;
+        private Quaternion _targetRotation = Quaternion.Identity;
 
         public WindmillBlades(VertexData Mesh, CollisionShape Shape, Vector3 RotationAxis, Vector3 Position,
             CollidableStructure Structure) : base(Position)
@@ -35,7 +35,8 @@ namespace Hedra.Engine.StructureSystem.VillageSystem
             _angle += Time.DeltaTime * 80f;
             var yawPitchRoll = _rotationAxis * _angle * Mathf.Radian;
             _targetRotation = Quaternion.CreateFromYawPitchRoll(yawPitchRoll.Y, yawPitchRoll.X, yawPitchRoll.Z);
-            _currentRotation = Quaternion.Slerp(_currentRotation, _targetRotation, Time.DeltaTime * 2f);
+            _currentRotation = Quaternion.Slerp(_currentRotation, _targetRotation,
+                Mathf.SmoothFactor(2f, Time.DeltaTime));
             _mesh.LocalRotation = _currentRotation.ToEuler();
             _mesh.Position = Position;
             if (_angle > 360) _angle -= 360;

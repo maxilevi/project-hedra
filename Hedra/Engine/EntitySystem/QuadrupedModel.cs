@@ -42,7 +42,7 @@ namespace Hedra.Engine.EntitySystem
         private float _lastMobSpeed;
         private Vector3 _position;
         private Quaternion _quaternionModelRotation = Quaternion.Identity;
-        private Quaternion _quaternionTargetRotation;
+        private Quaternion _quaternionTargetRotation = Quaternion.Identity;
         private Vector3 _rotation;
         private Quaternion _targetTerrainOrientation = Quaternion.Identity;
         private Quaternion _terrainOrientation = Quaternion.Identity;
@@ -351,10 +351,10 @@ namespace Hedra.Engine.EntitySystem
                     ).ExtractRotation()
                     : Quaternion.Identity;
                 _terrainOrientation = Quaternion.Slerp(_terrainOrientation, _targetTerrainOrientation,
-                    Time.IndependentDeltaTime * 8f);
+                    Mathf.SmoothFactor(8f, Time.IndependentDeltaTime));
                 Model.TransformationMatrix = Matrix4x4.CreateFromQuaternion(_terrainOrientation) * Matrix4x4.CreateRotationY(BaseRotation * Mathf.Radian) * Matrix4x4.CreateTranslation(BaseOffset);
                 _quaternionModelRotation = Quaternion.Slerp(_quaternionModelRotation, _quaternionTargetRotation,
-                    Time.IndependentDeltaTime * 14f);
+                    Mathf.SmoothFactor(14f, Time.IndependentDeltaTime));
                 Model.LocalRotation = _quaternionModelRotation.ToEuler();
                 if (HasRider)
                 {
