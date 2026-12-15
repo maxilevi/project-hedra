@@ -163,6 +163,14 @@ namespace Hedra.Engine.Rendering.Core
         {
         }
 
+        public virtual void DepthFunc(DepthFunction Func)
+        {
+        }
+
+        public virtual void Flush()
+        {
+        }
+
         public virtual void DetachShader(uint V0, uint V1)
         {
         }

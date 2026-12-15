@@ -22,6 +22,7 @@ using Hedra.Engine.Networking;
 using Hedra.Engine.PhysicsSystem;
 using Hedra.Engine.Player;
 using Hedra.Engine.Player.Inventory;
+using Hedra.Engine.Rendering;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Scripting;
 using Hedra.Engine.Steamworks;
@@ -284,7 +285,7 @@ namespace Hedra.Engine.Loader
             var profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
             FrameGpuProfiler.BeginFrame();
             Renderer.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit | ClearBufferMask.StencilBufferBit);
-            DrawManager.Draw();
+            if (Environment.GetEnvironmentVariable("HEDRA_EXP_EMPTY") != "1") DrawManager.Draw();
             _debugProvider.Draw();
             FrameGpuProfiler.EndFrame();
             if (_profileFrames)
@@ -298,7 +299,12 @@ namespace Hedra.Engine.Loader
                     var renderMs = _profileRenderTicks * msPerTick / _profileRenderCount;
                     // Time per frame spent outside our update and render code: buffer swap/present and window events.
                     var outsideMs = frameMs - renderMs - _profileUpdateTicks * msPerTick / _profileRenderCount;
-                    Log.WriteLine($"PERF fps={_profileRenderCount / _profileClock.Elapsed.TotalSeconds:F1} render_ms={renderMs:F2} update_ms={_profileUpdateTicks * msPerTick / Math.Max(1, _profileUpdateCount):F2} outside_ms={outsideMs:F2} menu={GameManager.InStartMenu}");
+                    Log.WriteLine($"PERF fps={_profileRenderCount / _profileClock.Elapsed.TotalSeconds:F1} render_ms={renderMs:F2} update_ms={_profileUpdateTicks * msPerTick / Math.Max(1, _profileUpdateCount):F2} outside_ms={outsideMs:F2} " +
+                                  $"ktris={BufferBalancer.IndicesDrawn / 3000 / _profileRenderCount} shadow_ktris={BufferBalancer.ShadowIndicesDrawn / 3000 / _profileRenderCount} " +
+                                  $"commands={BufferBalancer.CommandsDrawn / _profileRenderCount} chunks={World.DrawingChunks.Count} minimap={Player.MapSystem.Minimap.Redraws} ui_draws={DrawManager.UIRenderer.DrawCount} focused={IsWindowFocused()} icons={Player.Inventory.InventoryItemRenderer.IconsRendered / Math.Max(1, _profileRenderCount)} menu={GameManager.InStartMenu}");
+                    BufferBalancer.IndicesDrawn = BufferBalancer.ShadowIndicesDrawn = BufferBalancer.CommandsDrawn = 0;
+                    Player.MapSystem.Minimap.Redraws = 0;
+                    Player.Inventory.InventoryItemRenderer.IconsRendered = 0;
                     _profileClock.Restart();
                     _profileRenderTicks = _profileUpdateTicks = 0;
                     _profileRenderCount = _profileUpdateCount = 0;
@@ -311,6 +317,12 @@ namespace Hedra.Engine.Loader
             if (NewSize.X <= 0 || NewSize.Y <= 0) return;
             GameSettings.SurfaceWidth = NewSize.X;
             GameSettings.SurfaceHeight = NewSize.Y;
+        }
+
+        private static unsafe int IsWindowFocused()
+        {
+            return Silk.NET.GLFW.GlfwProvider.GLFW.Value.GetWindowAttrib((Silk.NET.GLFW.WindowHandle*)Program.GameWindow.Window.Handle,
+                Silk.NET.GLFW.WindowAttributeGetter.Focused) ? 1 : 0;
         }
 
         protected override void FocusChanged(bool IsFocused)

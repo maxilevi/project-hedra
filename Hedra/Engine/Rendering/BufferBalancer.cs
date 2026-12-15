@@ -42,6 +42,9 @@ namespace Hedra.Engine.Rendering
             return _buffers.OrderBy(B => 1f - B.AvailableMemory / (float)B.TotalMemory).First().Update(Offset, Data);
         }
 
+        // Profiling counters (read and reset by the frame profiler).
+        public static long IndicesDrawn, ShadowIndicesDrawn, CommandsDrawn;
+
         public void Draw(Dictionary<Vector2, Chunk> ToDraw)
         {
             for (var i = 0; i < _buffers.Length; i++)
@@ -49,8 +52,11 @@ namespace Hedra.Engine.Rendering
                 var B = _buffers[i];
                 B.Bind();
                 B.BindIndices();
+                var drawCount = B.BuildCounts(ToDraw);
+                for (var c = 0; c < drawCount; c++) IndicesDrawn += B.Counts[c];
+                CommandsDrawn += drawCount;
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, B.Counts, DrawElementsType.UnsignedInt, B.Offsets,
-                    B.BuildCounts(ToDraw));
+                    drawCount);
                 B.UnbindIndices();
                 B.Unbind();
             }
@@ -65,6 +71,7 @@ namespace Hedra.Engine.Rendering
                 Renderer.DisableVertexAttribArray(2);
                 _buffers[i].BindIndices();
                 var shadowCount = _buffers[i].BuildCounts(ShadowDraw, ref ShadowOffsets, ref ShadowCounts);
+                for (var c = 0; c < shadowCount; c++) ShadowIndicesDrawn += ShadowCounts[c];
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, ShadowCounts, DrawElementsType.UnsignedInt,
                     ShadowOffsets, shadowCount);
                 _buffers[i].UnbindIndices();

@@ -340,6 +340,16 @@ namespace Hedra.Engine.Rendering.Core
             Provider.DeleteVertexArrays(Count, ref Id);
         }
 
+        public static void Flush()
+        {
+            Provider.Flush();
+        }
+
+        public static void DepthFunc(DepthFunction Func)
+        {
+            Provider.DepthFunc(Func);
+        }
+
         public static void DepthMask(bool Flag)
         {
             Provider.DepthMask(Flag);

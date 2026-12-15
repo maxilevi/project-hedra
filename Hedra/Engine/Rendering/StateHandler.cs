@@ -31,6 +31,17 @@ namespace Hedra.Engine.Rendering
             }
         }
 
+        public bool IsEnabled(T Index)
+        {
+            return _state.TryGetValue(Index, out var enabled) && enabled;
+        }
+
+        public void Set(T Index, bool Enabled)
+        {
+            if (Enabled) Enable(Index);
+            else Disable(Index);
+        }
+
         private void HandleRegistration(T Index)
         {
             if (!_state.ContainsKey(Index)) _state.Add(Index, false);

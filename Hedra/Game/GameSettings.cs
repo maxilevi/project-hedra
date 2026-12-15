@@ -60,8 +60,10 @@ namespace Hedra.Game
         public static int Width { get; set; }
         public static int Height { get; set; }
         // Width/Height define the UI design canvas. Rendering follows the actual pixel surface.
-        private static float RenderScale => DeviceWidth > 0 && DeviceHeight > 0 && Width > 0 && Height > 0
-            ? Math.Min(1f, Math.Min(Width / (float)DeviceWidth, Height / (float)DeviceHeight)) : 1f;
+        private static readonly float ExperimentScale = float.TryParse(Environment.GetEnvironmentVariable("HEDRA_EXP_RENDER_SCALE"),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale) ? scale : 1f;
+        private static float RenderScale => ExperimentScale * (DeviceWidth > 0 && DeviceHeight > 0 && Width > 0 && Height > 0
+            ? Math.Min(1f, Math.Min(Width / (float)DeviceWidth, Height / (float)DeviceHeight)) : 1f);
         public static int RenderWidth => DeviceWidth > 0 ? Math.Max(1, (int)(DeviceWidth * RenderScale)) : Width;
         public static int RenderHeight => DeviceHeight > 0 ? Math.Max(1, (int)(DeviceHeight * RenderScale)) : Height;
         public static float ScreenRatio { get; set; }
@@ -190,8 +192,15 @@ namespace Hedra.Game
             set => Program.GameWindow.VSync = value;
         }
 
+        // Developer/benchmark overrides ("SSAO=False,FXAA=False"), applied after the settings
+        // file and never written back to it.
+        private static readonly string[] Overrides =
+            (Environment.GetEnvironmentVariable("HEDRA_SETTINGS_OVERRIDE") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         public static void Save(string Path)
         {
+            if (Overrides.Length != 0) return;
             var builder = new StringBuilder();
             var properties = GatherProperties();
             for (var i = 0; i < properties.Length; i++)
@@ -230,9 +239,9 @@ namespace Hedra.Game
         {
             try
             {
-                if (File.Exists(Path))
+                if (File.Exists(Path) || Overrides.Length != 0)
                 {
-                    var lines = File.ReadAllLines(Path);
+                    var lines = (File.Exists(Path) ? File.ReadAllLines(Path) : Array.Empty<string>()).Concat(Overrides).ToArray();
                     var properties = GatherProperties();
                     for (var i = 0; i < lines.Length; i++)
                     {

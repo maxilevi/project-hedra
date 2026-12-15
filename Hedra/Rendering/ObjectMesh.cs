@@ -198,8 +198,11 @@ namespace Hedra.Rendering
             set => _buffer.Scale = value;
         }
 
+        public bool Disposed { get; private set; }
+
         public void Dispose()
         {
+            Disposed = true;
             DrawManager.RemoveObjectMesh(this);
             if (_updateInBackground)
                 BackgroundUpdater.Remove(this);

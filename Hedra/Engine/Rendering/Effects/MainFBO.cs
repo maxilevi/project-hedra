@@ -38,6 +38,7 @@ namespace Hedra.Engine.Rendering.Effects
         {
             DefaultShader = Shader.Build("Shaders/GUI.vert", "Shaders/GUI.frag");
             FXAAShader = Shader.Build("Shaders/GUI.vert", "Shaders/FXAA.frag");
+            SSRCompositeShader = Shader.Build("Shaders/GUI.vert", "Shaders/SSRComposite.frag");
         }
 
         public MainFBO()
@@ -59,6 +60,7 @@ namespace Hedra.Engine.Rendering.Effects
 
         public static Shader DefaultShader { get; }
         public static Shader FXAAShader { get; }
+        private static Shader SSRCompositeShader { get; }
         public bool Enabled { get; set; }
         public bool DirectPresentation { get; set; } = true;
 
@@ -286,16 +288,23 @@ namespace Hedra.Engine.Rendering.Effects
                 FrameGpuProfiler.Mark("reflections");
                 SSR.Pass(WaterFbo, SSRFBO);
                 FrameGpuProfiler.Mark("reflection-composition");
-                Default.Bind();
-                DefaultShader.Bind();
-                DrawQuad(FinalFbo.TextureId[0], SSRFBO.TextureId[0]);
-                DefaultShader.Unbind();
-                Default.Unbind();
-
-                FinalFbo.Bind();
-                DefaultShader.Bind();
-                DrawQuad(Default.TextureId[0]);
-                DefaultShader.Unbind();
+                // Add the reflections onto the final image in place instead of
+                // composing into Default and copying back.
+                FinalFbo.Bind(false);
+                Renderer.Disable(EnableCap.DepthTest);
+                Renderer.Enable(EnableCap.Blend);
+                Renderer.BlendFunc(BlendingFactor.One, BlendingFactor.One);
+                SSRCompositeShader.Bind();
+                Renderer.ActiveTexture(TextureUnit.Texture0);
+                Renderer.BindTexture(TextureTarget.Texture2D, SSRFBO.TextureId[0]);
+                SSRCompositeShader["Reflections"] = 0;
+                SSRCompositeShader["Scale"] = Vector2.One;
+                SSRCompositeShader["Position"] = Vector2.Zero;
+                DrawManager.UIRenderer.DrawQuad();
+                SSRCompositeShader.Unbind();
+                Renderer.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                Renderer.Disable(EnableCap.Blend);
+                Renderer.Enable(EnableCap.DepthTest);
                 FinalFbo.Unbind();
             }
 

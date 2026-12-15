@@ -107,6 +107,11 @@ namespace Hedra.Engine.Generation
                 GenerationMetrics.Report();
                 LogMemory("GEN_MEMORY_RESULT");
                 HoldClock.Start();
+                // Measure the game as the foreground app: macOS schedules unfocused apps differently.
+                unsafe
+                {
+                    Silk.NET.GLFW.GlfwProvider.GLFW.Value.FocusWindow((Silk.NET.GLFW.WindowHandle*)Engine.Program.GameWindow.Window.Handle);
+                }
                 if (HoldSeconds == 0) Engine.Program.GameWindow.Close();
             }
         }

@@ -12,10 +12,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Hedra.Core;
+using Hedra.Engine.EnvironmentSystem;
 using Hedra.Engine.Generation;
 using Hedra.Engine.Generation.ChunkSystem;
 using Hedra.Engine.IO;
 using Hedra.Engine.Management;
+using Hedra.Engine.Rendering.Shaders;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Rendering.Frustum;
 using Hedra.Engine.Windowing;
@@ -35,6 +37,7 @@ namespace Hedra.Engine.Rendering
         private static uint[] _shadowCounts;
         public static Shader WaterShader { get; private set; }
         public static Shader StaticShader { get; private set; }
+        private static Shader StaticNearShader { get; set; }
         public static float WaveMovement { get; private set; }
         public static BufferBalancer StaticBuffer { get; private set; }
         public static BufferBalancer InstanceBuffer { get; private set; }
@@ -54,6 +57,9 @@ namespace Hedra.Engine.Rendering
         {
             WaterShader = Shader.Build("Shaders/Water.vert", "Shaders/Water.frag");
             StaticShader = Shader.Build("Shaders/Static.vert", "Shaders/Static.frag");
+            StaticNearShader = Shader.Build(
+                new ShaderData { Name = "Static.vert", Path = "Shaders/Static.vert", Source = AssetManager.ReadShader("Shaders/Static.vert") }, null,
+                new ShaderData { Name = "Static-near.frag", Path = "Shaders/Static.frag", Source = NoDiscard(), SourceFinder = NoDiscard });
 
             OpenSimplexNoise.Load(123);
             var noiseValues = CreateNoiseArray(out var width, out var height, out var depth);
@@ -102,6 +108,12 @@ namespace Hedra.Engine.Rendering
             _shadowCounts = new uint[GeneralSettings.MaxChunks];
         }
 
+        private static string NoDiscard()
+        {
+            var source = AssetManager.ReadShader("Shaders/Static.frag");
+            return source.Insert(source.IndexOf('\n') + 1, "#define HEDRA_NO_DISCARD\n");
+        }
+
         public static void PrepareCameraMatrix()
         {
             Culling.BuildFrustum(GameManager.Player.View.ModelViewMatrix);
@@ -146,7 +158,7 @@ namespace Hedra.Engine.Rendering
 
         private static void TerrainDraw(Dictionary<Vector2, Chunk> ToDraw, Dictionary<Vector2, Chunk> ShadowDraw)
         {
-            if (GameSettings.Shadows)
+            if (GameSettings.Shadows && ShadowRenderer.NeedsRender())
             {
                 FrameGpuProfiler.Mark("shadow-map");
                 ShadowRenderer.Bind();
@@ -155,8 +167,55 @@ namespace Hedra.Engine.Rendering
             }
 
             FrameGpuProfiler.Mark("terrain");
-            StaticBind();
-            StaticBuffer.Draw(ToDraw);
+            if (!SplitByFog(ToDraw))
+            {
+                StaticBind(StaticShader);
+                StaticBuffer.Draw(ToDraw);
+                return;
+            }
+            // A shader that may discard turns off the GPU's hidden surface removal, so chunks
+            // that are nowhere near the fog limit use the variant without the discard.
+            if (_nearChunks.Count != 0)
+            {
+                StaticBind(StaticNearShader);
+                StaticBuffer.Draw(_nearChunks);
+                StaticNearShader.Unbind();
+            }
+            StaticBind(StaticShader);
+            if (_farChunks.Count != 0) StaticBuffer.Draw(_farChunks);
+        }
+
+        private static readonly bool SplitTerrain = Environment.GetEnvironmentVariable("HEDRA_EXP_NODISCARD") != "0";
+        private static Dictionary<Vector2, Chunk> _nearChunks, _farChunks;
+
+        /* The static shader discards terrain past the fog (Visibility < 0.005) and, when Dither
+         * is set, for level-of-detail dithering; terrain draws with Dither off. Chunks whose
+         * farthest corner is safely inside the fog cannot reach the discard. */
+        private static bool SplitByFog(Dictionary<Vector2, Chunk> ToDraw)
+        {
+            if (!SplitTerrain || Scale != Vector3.One || Offset != Vector3.Zero || TransformationMatrix != Matrix4x4.Identity) return false;
+            var fog = SkyManager.FogManager;
+            var fogRange = fog.MaxDistance - fog.MinDistance;
+            if (!(fogRange > 0) || !float.IsFinite(fog.MaxDistance)) return false;
+            if (_nearChunks == null || !ReferenceEquals(_nearChunks.Comparer, ToDraw.Comparer))
+            {
+                _nearChunks = new Dictionary<Vector2, Chunk>(ToDraw.Comparer);
+                _farChunks = new Dictionary<Vector2, Chunk>(ToDraw.Comparer);
+            }
+            _nearChunks.Clear();
+            _farChunks.Clear();
+            // Margin for vegetation sway and the baked offset.
+            var limit = fog.MaxDistance - fogRange * 0.005f - 16f - BakedOffset.Xz().Length();
+            var player = GameManager.Player.Position.Xz();
+            foreach (var pair in ToDraw)
+            {
+                var min = pair.Key;
+                var dx = Math.Max(Math.Abs(player.X - min.X), Math.Abs(player.X - (min.X + Chunk.Width)));
+                var dz = Math.Max(Math.Abs(player.Y - min.Y), Math.Abs(player.Y - (min.Y + Chunk.Width)));
+                if (dx * dx + dz * dz < limit * limit) _nearChunks.Add(pair.Key, pair.Value);
+                else _farChunks.Add(pair.Key, pair.Value);
+            }
+            return true;
         }
 
         private static void WaterDraw(Dictionary<Vector2, Chunk> ToDraw)
@@ -210,39 +269,39 @@ namespace Hedra.Engine.Rendering
 
         #region Binds
 
-        private static void StaticBind()
+        private static void StaticBind(Shader Program)
         {
             Renderer.Disable(EnableCap.Blend);
-            StaticShader.Bind();
+            Program.Bind();
 
-            StaticShader.SetUniform("PlayerPosition", GameManager.Player.Position);
-            StaticShader.SetUniform("Dither", 0);
-            StaticShader.SetUniform("BakedOffset", BakedOffset);
-            StaticShader.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
+            Program.SetUniform("PlayerPosition", GameManager.Player.Position);
+            Program.SetUniform("Dither", 0);
+            Program.SetUniform("BakedOffset", BakedOffset);
+            Program.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,
                 GameSettings.Quality ? 1.0f : 0.0f,
                 ShadowRenderer.ShadowDistance,
                 GameSettings.ShadowQuality * (GameSettings.Shadows ? 1f : 0f)
             ));
-            StaticShader.SetUniform("Scale", Scale);
-            StaticShader.SetUniform("Offset", Offset);
-            StaticShader.SetUniform("TransformationMatrix", TransformationMatrix);
+            Program.SetUniform("Scale", Scale);
+            Program.SetUniform("Offset", Offset);
+            Program.SetUniform("TransformationMatrix", TransformationMatrix);
 
             var highlights = World.Highlighter.Highlights.Where(H => !H.OnlyWater).ToArray();
-            StaticShader.SetUniform("AreaCount", highlights.Length);
-            StaticShader["AreaPositions"] = highlights.Select(H => H.AreaPosition).ToArray();
-            StaticShader["AreaColors"] = highlights.Select(H => H.AreaColor).ToArray();
+            Program.SetUniform("AreaCount", highlights.Length);
+            Program["AreaPositions"] = highlights.Select(H => H.AreaPosition).ToArray();
+            Program["AreaColors"] = highlights.Select(H => H.AreaColor).ToArray();
 
             Renderer.ActiveTexture(TextureUnit.Texture1);
             Renderer.BindTexture(TextureTarget.Texture3D, NoiseTexture.Id);
-            StaticShader.SetUniform("noiseTexture", 1);
+            Program.SetUniform("noiseTexture", 1);
 
             if (GameSettings.Shadows)
             {
-                StaticShader.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
+                Program.SetUniform("ShadowMVP", ShadowRenderer.ShadowMvp);
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, ShadowRenderer.ShadowFbo.TextureId[0]);
-                StaticShader.SetUniform("ShadowTex", 0);
+                Program.SetUniform("ShadowTex", 0);
             }
         }
 

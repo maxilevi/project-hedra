@@ -24,6 +24,8 @@ out float use_shadows;
 out float shadow_quality;
 out vec3 worldColor;
 out vec3 unitToLight;
+out vec3 ViewPosition;
+out vec3 ViewNormal;
 
 layout(std140) uniform FogSettings {
     vec4 U_BotColor;
@@ -115,6 +117,9 @@ void main()
 
     InPos = Vertex;
     InNorm = vec4(InNormal, 1.0);
+    // Both transforms are linear, so doing them per vertex matches the per-fragment result.
+    ViewPosition = (_modelViewMatrix * Vertex).xyz;
+    ViewNormal = mat3(transpose(inverse(_modelViewMatrix))) * InNormal;
     raw_color = linear_color;
     unitToLight = normalize(LightPosition);
     worldColor = CalculateColor();

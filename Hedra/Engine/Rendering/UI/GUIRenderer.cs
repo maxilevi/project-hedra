@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Hedra.Engine.IO;
 using Hedra.Engine.Management;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Windowing;
@@ -145,13 +146,29 @@ namespace Hedra.Engine.Rendering.UI
             _textures.Insert(0, Texture);
         }
 
+        private static readonly string SkipTypes = Environment.GetEnvironmentVariable("HEDRA_EXP_SKIP_UI") ?? string.Empty;
+        private static bool _loggedTypes;
+
+        private static bool SkipRenderable(object Renderable)
+        {
+            var name = Renderable.GetType().Name;
+            return SkipTypes == "*" || SkipTypes.Contains("," + name + ",") ||
+                SkipTypes.Contains(",skills,") && Renderable is Hedra.Engine.SkillSystem.AbstractBaseSkill;
+        }
+
         public void Draw()
         {
+            if (!_loggedTypes && Environment.GetEnvironmentVariable("HEDRA_PROFILE") == "1" && _renderableUIList.Count > 0 && !GameManager.InStartMenu && !GameManager.IsLoading)
+            {
+                _loggedTypes = true;
+                lock (_lock)
+                    Log.WriteLine("UI_RENDERABLES " + string.Join(" ", _renderableUIList.GroupBy(R => R.Renderable.GetType().Name + "/" + R.Order).Select(G => $"{G.Key}x{G.Count()}")));
+            }
             DrawCount = 0;
             lock (_lock)
             {
                 for (var i = 0; i < _renderableUIList.Count; i++)
-                    if (_renderableUIList[i].Order == DrawOrder.Before)
+                    if (_renderableUIList[i].Order == DrawOrder.Before && !SkipRenderable(_renderableUIList[i].Renderable))
                         _renderableUIList[i].Renderable.Draw();
             }
 
@@ -160,6 +177,7 @@ namespace Hedra.Engine.Rendering.UI
             {
                 foreach (var texture in _textures)
                 {
+                    if (SkipTypes.Contains(",textures,")) break;
                     if (texture == null || !texture.Enabled || texture.Scale == Vector2.Zero) continue;
                     var batchable = BatchTextures && ReferenceEquals(Shader, _defaultShader) &&
                         Renderer.Provider is IMatrixArrayGLProvider && texture.IdPointer == null && texture.GetType() == typeof(GUITexture) &&
@@ -192,7 +210,7 @@ namespace Hedra.Engine.Rendering.UI
             lock (_lock)
             {
                 for (var i = 0; i < _renderableUIList.Count; i++)
-                    if (_renderableUIList[i].Order == DrawOrder.After)
+                    if (_renderableUIList[i].Order == DrawOrder.After && !SkipRenderable(_renderableUIList[i].Renderable))
                         _renderableUIList[i].Renderable.Draw();
             }
         }

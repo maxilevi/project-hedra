@@ -44,6 +44,7 @@ namespace Hedra.Engine.Rendering.Effects
         public int KernelDepthSampler;
         public uint RandomTex;
         public float[] Samples;
+        private static readonly int SampleStride = int.TryParse(Environment.GetEnvironmentVariable("HEDRA_EXP_SSAO_STRIDE"), out var stride) ? stride : 4;
         public int SamplesUniform;
         public FBO SecondPass;
         public Shader SecondPassShader;
@@ -77,9 +78,10 @@ namespace Hedra.Engine.Rendering.Effects
             attachments[2] = FramebufferAttachment.ColorAttachment2;
 
             var formats = new PixelInternalFormat[3];
-            formats[0] = PixelInternalFormat.Rgba32f;
+            // Colour and normals fit half floats; view-space position and depth keep full precision.
+            formats[0] = PixelInternalFormat.Rgba16f;
             formats[1] = PixelInternalFormat.Rgba32f;
-            formats[2] = PixelInternalFormat.Rgba32f;
+            formats[2] = PixelInternalFormat.Rgba16f;
 
             FirstPass = new FBO(new Size(GameSettings.RenderWidth, GameSettings.RenderHeight), attachments, formats, false, false,
                 0, true);
@@ -88,7 +90,8 @@ namespace Hedra.Engine.Rendering.Effects
             // 64-sample kernel runs at half resolution (a quarter of the pixels).
             SecondPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 2), System.Math.Max(1, GameSettings.RenderHeight / 2),
                 FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
-            DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rg32f);
+            // Only the view-space depth (red) is read; source alpha still drives blending.
+            DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
             FirstPass.AttachSharedColor(DepthPass.TextureId[0], 2);
             WaterPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 4), System.Math.Max(1, GameSettings.RenderHeight / 4), Depth: false);
 
@@ -201,6 +204,7 @@ namespace Hedra.Engine.Rendering.Effects
                 float.IsFinite(Projection.M33) && float.IsFinite(Projection.M43);
             var shader = perspective ? PerspectivePassShader : FirstPassShader;
             shader.Bind();
+            shader.SetUniform("SampleStride", SampleStride);
             if (perspective)
             {
                 shader.SetUniform("Position1", 0); shader.SetUniform("Normal2", 1);

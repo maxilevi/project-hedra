@@ -124,20 +124,26 @@ namespace Hedra.Engine.Management
             World.CullTest();
         }
 
+        private static readonly string Skip = "," + (Environment.GetEnvironmentVariable("HEDRA_EXP_SKIP") ?? "") + ",";
+        private static bool Skipped(string Name) => Skip.Contains("," + Name + ",");
+
         private static void BulkDraw()
         {
             FrameGpuProfiler.Mark("sky");
-            SkyManager.Draw();
-            World.Draw(WorldRenderType.StaticAndInstance);
+            if (!Skipped("sky")) SkyManager.Draw();
+            if (!Skipped("world")) World.Draw(WorldRenderType.StaticAndInstance);
             FrameGpuProfiler.Mark("occlusion");
-            World.OccludeTest();
+            if (!Skipped("occ")) World.OccludeTest();
+            FrameGpuProfiler.Mark("sky-behind");
+            SkyManager.DrawBehindScene();
             FrameGpuProfiler.Mark("entities");
+            if (Skipped("rest")) return;
 
             var drawedObjects = 0;
             var drawedCullableObjects = 0;
             lock (Lock)
             {
-                for (var i = DrawFunctions.Count - 1; i > -1; i--)
+                for (var i = Skipped("entities") ? -1 : DrawFunctions.Count - 1; i > -1; i--)
                 {
                     if (DrawFunctions[i] == null) continue;
 
@@ -159,7 +165,7 @@ namespace Hedra.Engine.Management
             FrameGpuProfiler.Mark("object-meshes");
             lock (ObjectMeshLock)
             {
-                ObjectMeshBuffer.DrawBatched(ObjectMeshes);
+                if (!Skipped("objects")) ObjectMeshBuffer.DrawBatched(ObjectMeshes);
             }
 
             FrameGpuProfiler.Mark("particles-and-transparency");
@@ -192,23 +198,28 @@ namespace Hedra.Engine.Management
             DrawCalls = drawedObjects + UIRenderer.DrawCount + worldCalls;
         }
 
+        private static readonly bool ExperimentFlush = Environment.GetEnvironmentVariable("HEDRA_EXP_FLUSH") == "1";
+
         public static void Draw()
         {
             VertsCount = 0;
+            Player.Inventory.InventoryItemRenderer.PrepareFrame();
             if (MainBuffer.Enabled || _refreshBuffer)
             {
                 FrameGpuProfiler.Mark("world-scene");
                 SetupDrawing();
                 MainBuffer.CaptureData();
                 BulkDraw();
+                if (ExperimentFlush) Renderer.Flush();
                 MainBuffer.UnCaptureData();
                 _refreshBuffer = false;
             }
 
-            MainBuffer.Draw();
+            if (!Skipped("post")) MainBuffer.Draw();
+            if (ExperimentFlush) Renderer.Flush();
 
             FrameGpuProfiler.Mark("ui");
-            UIRenderer.Draw();
+            if (!Skipped("ui")) UIRenderer.Draw();
 
             MainBuffer.Clear();
 

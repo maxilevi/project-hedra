@@ -34,6 +34,7 @@ namespace Hedra.Engine.Windowing
 
     public enum BlendingFactor
     {
+        One = GLEnum.One,
         SrcAlpha = GLEnum.SrcAlpha,
         OneMinusSrcAlpha = GLEnum.OneMinusSrcAlpha
     }
@@ -116,6 +117,12 @@ namespace Hedra.Engine.Windowing
     {
         Front = GLEnum.Front,
         Back = GLEnum.Back
+    }
+
+    public enum DepthFunction
+    {
+        Less = GLEnum.Less,
+        Lequal = GLEnum.Lequal
     }
 
     public enum EnableCap

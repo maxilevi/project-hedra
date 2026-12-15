@@ -75,7 +75,7 @@ vec3(-0.06047333, -0.789763, 0.4075724),
 vec3(0.378882, -0.224533, 0.05231125),
 vec3(0.5192277, -0.3338073, 0.240924)
 );
-const float sample_count = 64.0;
+uniform int SampleStride = 1;
 const float radius = 2.0;
 const float bias = 0.025;
 
@@ -120,7 +120,8 @@ void main()
     mat3 TBN = mat3(tangent, bitangent, normal);
 
     float occlusion = 0.0;
-    for (int i = 0; i < sample_count; ++i) {
+    // The kernel is ordered by growing radius, so a stride keeps the same distribution.
+    for (int i = 0; i < int(64.0); i += SampleStride) {
         vec3 samplePos = TBN * samples[i];// From tangent to view-spaaaaaace
         samplePos = fragPos + samplePos * radius;
 
@@ -138,6 +139,6 @@ void main()
         float rangeCheck = smoothstep(0.0, 1.0, radius / abs(fragPos.z - sampleDepth) - 1.5 * radius);
         occlusion += (sampleDepth >= samplePos.z + bias ? 1.0 : 0.0) * rangeCheck;
     }
-    occlusion = 1.0 - (occlusion / sample_count) * 2.0;
+    occlusion = 1.0 - (occlusion / float(int(64.0) / SampleStride)) * 2.0;
     Color = vec4(occlusion, occlusion, occlusion, 1.0);
 }

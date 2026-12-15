@@ -67,12 +67,34 @@ namespace Hedra.Engine.EnvironmentSystem
             Draw(GameManager.Player.View.Pitch, SkyManager.LastDayFactor, SkyManager.StackedDaytimeModifier);
         }
 
+        private static readonly bool DrawBehindScene = Environment.GetEnvironmentVariable("HEDRA_EXP_SKY_FIRST") != "1";
+        private (float Pitch, float DayFactor, float DaytimeModifier)? _deferred;
+
+        public void DrawDeferred()
+        {
+            if (_deferred == null) return;
+            var (pitch, dayFactor, daytimeModifier) = _deferred.Value;
+            _deferred = null;
+            var height = GameSettings.RenderHeight * (1 - pitch * .25f);
+            _starsDome.ColorMultiplier = Vector4.One * (1 - dayFactor) * 2f;
+            _sunDome.TransformationMatrix = Matrix4x4.CreateRotationX(Mathf.Radian * (1 - daytimeModifier) * 180f);
+            _sunDome.ColorMultiplier = Vector4.One * dayFactor * 2f;
+            if (_composite == null) _composite = new SkyComposite();
+            _composite.Draw(_starsDome, _sunDome, TopColor, BotColor, height, true);
+        }
+
         internal void Draw(float Pitch, float DayFactor, float DaytimeModifier)
         {
             if (!Enabled) return;
             var height = GameSettings.RenderHeight * (1 - Pitch * .25f);
             if (UseComposite && SkyComposite.CanDraw(TopColor, BotColor, height, DayFactor, DaytimeModifier))
             {
+                if (DrawBehindScene)
+                {
+                    // Drawn by DrawDeferred once the opaque scene is in, only where nothing covers it.
+                    _deferred = (Pitch, DayFactor, DaytimeModifier);
+                    return;
+                }
                 _starsDome.ColorMultiplier = Vector4.One * (1 - DayFactor) * 2f;
                 _sunDome.TransformationMatrix = Matrix4x4.CreateRotationX(Mathf.Radian * (1 - DaytimeModifier) * 180f);
                 _sunDome.ColorMultiplier = Vector4.One * DayFactor * 2f;
