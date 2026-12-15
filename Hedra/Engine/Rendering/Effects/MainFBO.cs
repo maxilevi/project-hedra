@@ -157,6 +157,10 @@ namespace Hedra.Engine.Rendering.Effects
                 Ssao.SecondPassShader.Bind();
                 Renderer.Uniform1(Ssao.PresentUniform, present ? 1 : 0);
 
+                // Bound first so the active unit stays where the following code expects it.
+                Renderer.ActiveTexture(TextureUnit.Texture2);
+                Renderer.BindTexture(TextureTarget.Texture2D, Ssao.DepthPass.TextureId[0]);
+
                 //Firstpass output
                 Renderer.ActiveTexture(TextureUnit.Texture0);
                 Renderer.BindTexture(TextureTarget.Texture2D, Ssao.SecondPass.TextureId[0]);
@@ -166,6 +170,7 @@ namespace Hedra.Engine.Rendering.Effects
 
                 Renderer.Uniform1(Ssao.AOSampler, 0);
                 Renderer.Uniform1(Ssao.ColorSampler, 1);
+                Renderer.Uniform1(Ssao.DepthSampler, 2);
                 
                 DrawManager.UIRenderer.DrawQuad();
                 

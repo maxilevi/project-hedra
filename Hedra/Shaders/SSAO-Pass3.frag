@@ -8,18 +8,38 @@ layout(location = 0)out vec4 OutColor;
 
 uniform sampler2D SSAOInput;
 uniform sampler2D ColorInput;
+uniform sampler2D DepthInput;
 uniform bool PresentDirect;
 
+/*
+ * Upsamples the half-resolution occlusion (red) with a 4x4 blur that only mixes
+ * texels at a depth (green) close to this pixel's. Any 4x4 block of kernel texels
+ * holds exactly one tile of the 4x4 rotation noise, so the noise averages out
+ * without blurring occlusion across silhouettes.
+ */
+float occlusion(vec2 TexCoords) {
+    vec2 UVCoords = vec2(TexCoords.x, 1.0 - TexCoords.y);
+    ivec2 size = textureSize(SSAOInput, 0);
+    float centreDepth = textureLod(DepthInput, TexCoords, 0.0).r;
+    float tolerance = 0.04 * abs(centreDepth) + 0.1;
+    ivec2 base = ivec2(floor(UVCoords * vec2(size) - 0.5)) - 1;
+    float sum = 0.0;
+    float weights = 0.0;
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            vec2 s = texelFetch(SSAOInput, clamp(base + ivec2(x, y), ivec2(0), size - 1), 0).rg;
+            float w = max(0.0, 1.0 - abs(s.g - centreDepth) / tolerance);
+            sum += s.r * w;
+            weights += w;
+        }
+    }
+    if (weights > 0.001) return sum / weights;
+    // Nothing nearby at this depth (thin features): use the nearest texel.
+    return texelFetch(SSAOInput, clamp(ivec2(UVCoords * vec2(size)), ivec2(0), size - 1), 0).r;
+}
+
 vec4 compose(vec2 TexCoords) {
-    vec2 UVCoords = vec2(TexCoords.x, 1.0-TexCoords.y);
-    vec2 texelSize = 1.0 / vec2(textureSize(SSAOInput, 0));
-    // At matching input/output pixel centers, each linear sample averages a
-    // 2x2 block. These four blocks cover the original [-2, 1] box filter.
-    float AO = (
-        texture(SSAOInput, UVCoords + vec2(-1.5, -1.5) * texelSize).r +
-        texture(SSAOInput, UVCoords + vec2(-1.5, 0.5) * texelSize).r +
-        texture(SSAOInput, UVCoords + vec2(0.5, -1.5) * texelSize).r +
-        texture(SSAOInput, UVCoords + vec2(0.5, 0.5) * texelSize).r) * 0.25;
+    float AO = occlusion(TexCoords);
     return vec4(texture(ColorInput, TexCoords).xyz, 1.0) * vec4(AO, AO, AO, 1.0);
 }
 

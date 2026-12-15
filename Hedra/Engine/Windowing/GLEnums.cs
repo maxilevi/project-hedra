@@ -179,6 +179,7 @@ namespace Hedra.Engine.Windowing
         R32f = GLEnum.R32f,
         R8 = GLEnum.R8,
         Rg32f = GLEnum.RG32f,
+        Rg16f = GLEnum.RG16f,
         DepthComponent16 = GLEnum.DepthComponent16
     }
 

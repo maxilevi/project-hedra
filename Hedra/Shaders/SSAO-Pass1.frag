@@ -92,19 +92,21 @@ void main()
     vec2 gbufferSize = vec2(textureSize(SampleDepth, 0));
     ivec2 gbufferTexel = ivec2(TexCoords * gbufferSize);
     vec4 normalSample = texelFetch(Normal2, gbufferTexel, int(0.0));
+    float fragDepth = texelFetch(SampleDepth, gbufferTexel, int(0.0)).r;
+    // Green carries the view depth for the depth-aware upsampling in the composition pass.
+    Color = vec4(0.0, fragDepth, 0.0, 1.0);
     float isWater = normalSample.a;
     if (isWater > 0.0) return;
 
     // The sky, particles, lines, outlines and SSAO-exempt meshes write a zero normal;
     // normalize(vec3(0)) is NaN and would poison the whole kernel.
     if (dot(normalSample.rgb, normalSample.rgb) < 0.000000000001) {
-        Color = vec4(1.0);
+        Color = vec4(1.0, fragDepth, 0.0, 1.0);
         return;
     }
 
     vec3 normal = normalize(normalSample.rgb);
     // The G-buffer keeps view-space depth only; rebuild the position at the texel centre.
-    float fragDepth = texelFetch(SampleDepth, gbufferTexel, int(0.0)).r;
     vec3 fragPos = view_position_from_depth((vec2(gbufferTexel) + 0.5) / gbufferSize, fragDepth, Projection);
     // Tile the 4x4 rotation noise over output pixels; the composition pass
     // box-filters 4x4 output texels, which averages exactly one tile.
@@ -135,5 +137,5 @@ void main()
         occlusion += (sampleDepth >= samplePos.z + bias ? 1.0 : 0.0) * rangeCheck;
     }
     occlusion = 1.0 - (occlusion / float(int(64.0) / SampleStride)) * 2.0;
-    Color = vec4(occlusion, occlusion, occlusion, 1.0);
+    Color = vec4(occlusion, fragDepth, 0.0, 1.0);
 }

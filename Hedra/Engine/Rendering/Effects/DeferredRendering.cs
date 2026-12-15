@@ -28,6 +28,7 @@ namespace Hedra.Engine.Rendering.Effects
         public int AOSampler;
         public int PresentUniform;
         public int ColorSampler;
+        public int DepthSampler;
         public FBO FirstPass;
         public Shader FirstPassShader;
         private readonly Shader _generalKernel;
@@ -44,7 +45,7 @@ namespace Hedra.Engine.Rendering.Effects
         public int KernelDepthSampler;
         public uint RandomTex;
         public float[] Samples;
-        private static readonly int SampleStride = int.TryParse(Environment.GetEnvironmentVariable("HEDRA_EXP_SSAO_STRIDE"), out var stride) ? stride : 4;
+        private static readonly int SampleStride = int.TryParse(Environment.GetEnvironmentVariable("HEDRA_EXP_SSAO_STRIDE"), out var stride) ? stride : 1;
         public int SamplesUniform;
         public FBO SecondPass;
         public Shader SecondPassShader;
@@ -91,7 +92,7 @@ namespace Hedra.Engine.Rendering.Effects
             // Occlusion is low frequency and the composition pass blurs it, so the
             // 64-sample kernel runs at half resolution (a quarter of the pixels).
             SecondPass = new FBO(System.Math.Max(1, GameSettings.RenderWidth / 2), System.Math.Max(1, GameSettings.RenderHeight / 2),
-                FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
+                FramebufferAttachment.ColorAttachment0, PixelInternalFormat.Rg16f);
             // Only the view-space depth (red) is read; source alpha still drives blending.
             DepthPass = new FBO(GameSettings.RenderWidth, GameSettings.RenderHeight, FramebufferAttachment.ColorAttachment0, PixelInternalFormat.R32f);
             FirstPass.AttachSharedColor(DepthPass.TextureId[0], 2);
@@ -108,6 +109,7 @@ namespace Hedra.Engine.Rendering.Effects
             ProjectionUniform = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Projection");
             ColorSampler = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "ColorInput");
             AOSampler = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "SSAOInput");
+            DepthSampler = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "DepthInput");
             PresentUniform = Renderer.GetUniformLocation(SecondPassShader.ShaderId, "PresentDirect");
             Intensity = Renderer.GetUniformLocation(FirstPassShader.ShaderId, "Intensity");
 
