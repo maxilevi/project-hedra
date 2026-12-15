@@ -30,7 +30,11 @@ namespace Hedra.Engine.Rendering.UI
         private static readonly Color DefaultFontColor = Color.White;
         private readonly HelpUI _helpPanel;
         private readonly Button _loadButton;
-        private readonly OptionsUI _optionsMenu;
+        /* The options and character creator screens take over a second to build (text rasterization and
+         * preview models) and are rarely opened, so they are built on first use. */
+        private OptionsUI _optionsMenuInstance;
+        private OptionsUI _optionsMenu => _optionsMenuInstance ??= new OptionsUI();
+        private CharacterCreatorUI _characterCreator;
         private readonly IPlayer _player;
         private readonly BackgroundTexture _title;
         private readonly NetworkUI ConnectPanel;
@@ -45,11 +49,11 @@ namespace Hedra.Engine.Rendering.UI
             _player = Player;
 
             Menu = new Panel();
-            _optionsMenu = new OptionsUI();
+            /* Applied by OptionsUI's constructor before it became lazy; keep applying it at startup. */
+            GameSettings.ChunkLoaderRadius = System.Math.Max(GameSettings.ChunkLoaderRadius, GeneralSettings.MinLoadingRadius);
             GamePanel = new GameUI(Player);
             CharacterSelector = new CharacterSelectorUI();
             ConnectPanel = new NetworkUI();
-            CharacterCreator = new CharacterCreatorUI(Player);
             _helpPanel = new HelpUI();
 
             var bandPosition = new Vector2(0, -.8f);
@@ -200,8 +204,8 @@ namespace Hedra.Engine.Rendering.UI
         public Panel Menu { get; }
         public GameUI GamePanel { get; }
         public CharacterSelectorUI CharacterSelector { get; }
-        public CharacterCreatorUI CharacterCreator { get; }
-        public bool InMenu => Menu.Enabled || _optionsMenu.Enabled || ConnectPanel.Enabled;
+        public CharacterCreatorUI CharacterCreator => _characterCreator ??= new CharacterCreatorUI(_player);
+        public bool InMenu => Menu.Enabled || (_optionsMenuInstance?.Enabled ?? false) || ConnectPanel.Enabled;
 
         public bool ShowHelp
         {
@@ -257,7 +261,7 @@ namespace Hedra.Engine.Rendering.UI
         {
             if (_player == null) return;
 
-            _optionsMenu.Update();
+            _optionsMenuInstance?.Update();
             GamePanel.Update();
             _loadButton.Text.Text = GameManager.InStartMenu
                 ? Translations.Get("load_world")
@@ -274,12 +278,12 @@ namespace Hedra.Engine.Rendering.UI
             else
                 _helpPanel.Disable();
             Menu.Enable();
-            _optionsMenu.Disable();
+            _optionsMenuInstance?.Disable();
             CharacterSelector.ReloadSaveFile();
             CharacterSelector.Disable();
             _player.HideInterfaces();
             GamePanel.Disable();
-            CharacterCreator.Disable();
+            _characterCreator?.Disable();
             ConnectPanel.Disable();
             _helpPanel.Disable();
             if (!Network.Instance.IsAlive)
@@ -305,10 +309,10 @@ namespace Hedra.Engine.Rendering.UI
             _player.View.CaptureMovement = true;
             _player.CanInteract = true;
             Menu.Disable();
-            _optionsMenu.Disable();
+            _optionsMenuInstance?.Disable();
             GamePanel.Enable();
             CharacterSelector.Disable();
-            CharacterCreator.Disable();
+            _characterCreator?.Disable();
             ConnectPanel.Disable();
             Cursor.Show = false;
             Cursor.Center();
