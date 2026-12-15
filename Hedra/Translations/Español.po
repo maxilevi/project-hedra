@@ -64,6 +64,7 @@ item_DivineDemonBlade_display_name = Cuchilla del demonio
 item_DivineDemonBlade_description = La espada exige sacrificio
 
 
-trackpad_mode = Modo Trackpad (mantén la tecla de cámara)
+trackpad_mode = Modo Trackpad (desliza para mirar, Cmd+deslizar para zoom)
 camera_look_key = Mirar con cámara (mantener)
+camera_zoom_key = Zoom con trackpad (mantener y deslizar)
 roll_key = Esquivar

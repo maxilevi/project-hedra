@@ -33,6 +33,10 @@ namespace Hedra.Engine.Player
         private float _previousAlpha = -1f;
         private Vector3 _targetZoomOut;
         private float _wheelDelta;
+        /* Two-finger trackpad swipes, accumulated between frames and applied like mouse motion. */
+        private Vector2 _swipeDelta;
+        /* Scroll units to equivalent cursor pixels for camera turning. */
+        private const float SwipeToPixels = 6f;
         private float _xDelta;
         private float _yDelta;
 
@@ -92,6 +96,9 @@ namespace Hedra.Engine.Player
                           !_player.IsDead && !GameSettings.ContinousMove && LockMouse && CaptureMovement;
             var delta = Cursor.ReadLookDelta(canLook, GameSettings.TrackpadMode &&
                 (GameManager.Keyboard?[Controls.CameraLook] ?? false));
+            /* Swiping moves the view the way dragging the scene would (natural scrolling is already applied). */
+            delta -= _swipeDelta * SwipeToPixels;
+            _swipeDelta = Vector2.Zero;
             _xDelta = delta.X;
             _yDelta = delta.Y;
             if (canLook) ManageRotations();
@@ -202,6 +209,12 @@ namespace Hedra.Engine.Player
             if (GameSettings.Paused || GameManager.IsLoading || GameManager.InStartMenu ||
                 !CaptureMovement || !LockMouse || !Cursor.Focused || _player.IsDead) return;
 
+            if (GameSettings.TrackpadMode && !IsZoomModifierHeld())
+            {
+                _swipeDelta += new Vector2(E.OffsetX, E.OffsetY);
+                return;
+            }
+
             var delta = E.OffsetY;
             var newDistance = TargetDistance - delta * WheelSpeed;
             if (IsColliding(GetCameraEyePosition(newDistance), out _) ||
@@ -210,6 +223,12 @@ namespace Hedra.Engine.Player
             TargetDistance -= delta * WheelSpeed;
             TargetDistance = Mathf.Clamp(TargetDistance, 1.5f, MaxDistance);
             _wheelDelta = E.OffsetY;
+        }
+
+        private static bool IsZoomModifierHeld()
+        {
+            var keyboard = GameManager.Keyboard;
+            return keyboard != null && keyboard[Controls.CameraZoom];
         }
 
         private Vector3 GetCameraOrientation(float CameraDistance)

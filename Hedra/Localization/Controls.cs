@@ -35,6 +35,7 @@ namespace Hedra.Localization
             { "sprint_key", Key.ControlLeft },
             { "help_key", Key.F4 },
             { "camera_look_key", Key.V },
+            { "camera_zoom_key", Key.SuperLeft },
             { "roll_key", Key.Z }
         };
 
@@ -66,6 +67,7 @@ namespace Hedra.Localization
         public static Key OpenChat => ChangeableKeys["open_chat_key"];
         public static Key Sprint => ChangeableKeys["sprint_key"];
         public static Key CameraLook => ChangeableKeys["camera_look_key"];
+        public static Key CameraZoom => ChangeableKeys["camera_zoom_key"];
         public static Key Roll => ChangeableKeys["roll_key"];
         public static Key Help => ChangeableKeys["help_key"];
 

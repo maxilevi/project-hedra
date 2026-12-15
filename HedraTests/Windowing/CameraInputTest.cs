@@ -17,7 +17,7 @@ namespace HedraTests.Windowing
     public class CameraInputTest : BaseTest
     {
         [Test]
-        public void TrackpadLookRotatesOnlyWhileHeldAndFractionalScrollZooms()
+        public void TrackpadLookRotatesWhileHeldOrSwipingAndZoomKeyScrollZooms()
         {
             var previousMouse = Cursor.Mouse;
             var previousShow = Cursor.Show;
@@ -53,14 +53,23 @@ namespace HedraTests.Windowing
                 Assert.AreEqual(yaw, camera.TargetYaw);
                 Assert.AreEqual(CursorMode.Normal, cursor.Object.CursorMode);
                 var distance = camera.TargetDistance;
-                camera.OnMouseWheel(null, new MouseWheelEventArgs(0, .125f));
+                camera.OnMouseWheel(null, new MouseWheelEventArgs(-2, 0)); camera.Update();
+                Assert.Greater(camera.TargetYaw, yaw, "A two-finger swipe did not turn the camera");
+                Assert.AreEqual(distance, camera.TargetDistance, "A two-finger swipe zoomed");
+                yaw = camera.TargetYaw;
+                camera.Update();
+                Assert.AreEqual(yaw, camera.TargetYaw, "A second simulation tick repeated the swipe");
+                EventDispatcher.OnKeyDown(new KeyboardKeyEventArgs(Controls.CameraZoom, 0));
+                camera.OnMouseWheel(null, new MouseWheelEventArgs(0, .125f)); camera.Update();
                 Assert.AreEqual(distance - .125f, camera.TargetDistance, .00001f);
+                Assert.AreEqual(yaw, camera.TargetYaw, "Zooming turned the camera");
                 GameSettings.Paused = true;
                 camera.OnMouseWheel(null, new MouseWheelEventArgs(0, 1));
                 Assert.AreEqual(distance - .125f, camera.TargetDistance, .00001f, "Menu scrolling moved the camera");
                 GameSettings.Paused = false; Cursor.SetFocus(false);
                 camera.OnMouseWheel(null, new MouseWheelEventArgs(0, 1));
                 Assert.AreEqual(distance - .125f, camera.TargetDistance, .00001f, "Unfocused scrolling moved the camera");
+                EventDispatcher.OnKeyUp(new KeyboardKeyEventArgs(Controls.CameraZoom, 0));
             }
             finally
             {

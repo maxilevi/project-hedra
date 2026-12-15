@@ -791,6 +791,7 @@ first_hair_picker = First Hair Color
 second_hair_picker = Second Hair Color
 skin_picker = Skin Color
 
-trackpad_mode = Trackpad Mode (hold camera look key)
+trackpad_mode = Trackpad Mode (swipe to look, Cmd+swipe to zoom)
 camera_look_key = Camera Look (hold)
+camera_zoom_key = Trackpad Zoom (hold and swipe)
 roll_key = Dodge
