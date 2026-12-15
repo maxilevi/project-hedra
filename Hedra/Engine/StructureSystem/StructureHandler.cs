@@ -252,21 +252,59 @@ namespace Hedra.Engine.StructureSystem
                 return;
             }
 
+            if (_landformLeases != null)
+            {
+                /* Inside a lease scope the temporary registration is kept until the scope ends, so repeated
+                 * queries around the same chunk neither register the range again nor, when no loaded chunk
+                 * references it, drop and resample every landform in it. */
+                if (!_landformLeases.TryGetValue(ChunkOffset, out var leased))
+                {
+                    leased = new Vector2(float.MaxValue, Interlocked.Increment(ref _transientLandformKey));
+                    _landformLeases.Add(ChunkOffset, leased);
+                    CheckLandforms(leased, ChunkOffset);
+                }
+                Body();
+                return;
+            }
+
             var key = new Vector2(float.MaxValue, Interlocked.Increment(ref _transientLandformKey));
             try
             {
                 CheckLandforms(key, ChunkOffset);
-                using (GenerationMetrics.Measure("landform_body"))
-                    Body();
+                Body();
             }
             finally
             {
-                using (GenerationMetrics.Measure("landform_release"))
-                    ReleaseLandforms(key);
+                ReleaseLandforms(key);
             }
         }
 
         private int _transientLandformKey;
+        [ThreadStatic] private static Dictionary<Vector2, Vector2> _landformLeases;
+
+        /* Keeps the landform registrations made by WithLandforms on this thread until the returned scope is
+         * disposed. Use around work that queries terrain heights many times in the same area. */
+        public IDisposable LandformLeaseScope()
+        {
+            if (_landformLeases != null) return new LeaseScope(null);
+            _landformLeases = new Dictionary<Vector2, Vector2>();
+            return new LeaseScope(this);
+        }
+
+        private sealed class LeaseScope : IDisposable
+        {
+            private StructureHandler _owner;
+            public LeaseScope(StructureHandler Owner) => _owner = Owner;
+
+            public void Dispose()
+            {
+                if (_owner == null) return;
+                var leases = _landformLeases;
+                _landformLeases = null;
+                foreach (var key in leases.Values) _owner.ReleaseLandforms(key);
+                _owner = null;
+            }
+        }
 
         private void CheckLandforms(Vector2 Key, Vector2 ChunkOffset)
         {

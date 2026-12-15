@@ -65,6 +65,7 @@ namespace Hedra.Engine.StructureSystem
                 {
                     CollidableStructure item;
                     using (GenerationMetrics.Measure($"structure_setup_{GetType().Name}"))
+                    using (World.StructureHandler.LandformLeaseScope())
                         item = Setup(targetPosition, BuildRng(ChunkPosition));
                     item.MapPosition = ChunkPosition;
                     item.IsDiscovered = true;
