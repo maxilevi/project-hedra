@@ -33,7 +33,7 @@ namespace Hedra.AnimationEvents
             var entities = World.Entities;
             for (var i = entities.Count - 1; i > -1; i--)
             {
-                if (Parent == entities[i] || !Parent.InAttackRange(entities[i], 2.0f)) continue;
+                if (!IsAreaTarget(entities[i]) || !Parent.InAttackRange(entities[i], 2.0f)) continue;
                 entities[i].Damage(Parent.AttackDamage, Parent, out _);
             }
 

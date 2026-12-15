@@ -45,7 +45,7 @@ namespace Hedra.AnimationEvents
                 if (!entity.IsGrounded) continue;
                 var damage = Parent.AttackDamage *
                              (1 - Mathf.Clamp((position - entity.Position).Xz().LengthFast() / radius, 0, 1)) * 3.0F;
-                if (damage > 0 && Parent != entity) entity.Damage(damage, Parent, out _);
+                if (damage > 0 && IsAreaTarget(entity)) entity.Damage(damage, Parent, out _);
             }
 
             SoundPlayer.PlaySound(SoundType.GroundQuake, position, false, 1f, 5f);
