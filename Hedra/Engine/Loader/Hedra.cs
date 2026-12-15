@@ -284,8 +284,10 @@ namespace Hedra.Engine.Loader
             DrawManager.Resize();
             var profileStart = System.Diagnostics.Stopwatch.GetTimestamp();
             FrameGpuProfiler.BeginFrame();
-            Renderer.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit | ClearBufferMask.StencilBufferBit);
-            if (Environment.GetEnvironmentVariable("HEDRA_EXP_EMPTY") != "1") DrawManager.Draw();
+            // Cleared right before the first draw to the screen (see DrawManager.ClearScreenIfPending).
+            DrawManager.ScreenClearPending = true;
+            DrawManager.Draw();
+            DrawManager.ClearScreenIfPending();
             _debugProvider.Draw();
             FrameGpuProfiler.EndFrame();
             if (_profileFrames)

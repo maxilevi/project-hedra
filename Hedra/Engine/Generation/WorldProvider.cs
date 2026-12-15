@@ -195,7 +195,7 @@ namespace Hedra.Engine.Generation
             var toDrawArray = Chunks;
             DoCullTest(toDrawArray, DrawingChunks, _unculledChunks);
 
-            if (GameSettings.Shadows && !GameSettings.LockFrustum)
+            if (GameSettings.Shadows && !GameSettings.LockFrustum && ShadowRenderer.RenderThisFrame)
             {
                 WorldRenderer.PrepareShadowMatrix();
                 var prevValue = GameSettings.OcclusionCulling;

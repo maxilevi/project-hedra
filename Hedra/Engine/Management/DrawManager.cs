@@ -198,10 +198,25 @@ namespace Hedra.Engine.Management
             DrawCalls = drawedObjects + UIRenderer.DrawCount + worldCalls;
         }
 
+        /*
+         * Clearing the screen at the start of the frame and then rendering offscreen makes the
+         * GPU store the cleared screen and load it back for the final pass. Deferring the clear
+         * to just before the first screen draw keeps it in the same pass.
+         */
+        public static bool ScreenClearPending { get; set; }
+
+        public static void ClearScreenIfPending()
+        {
+            if (!ScreenClearPending) return;
+            ScreenClearPending = false;
+            Renderer.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit | ClearBufferMask.StencilBufferBit);
+        }
+
         public static void Draw()
         {
             VertsCount = 0;
             Player.Inventory.InventoryItemRenderer.PrepareFrame();
+            ShadowRenderer.BeginFrame();
             if (MainBuffer.Enabled || _refreshBuffer)
             {
                 FrameGpuProfiler.Mark("world-scene");
@@ -214,6 +229,7 @@ namespace Hedra.Engine.Management
 
             if (!Skipped("post")) MainBuffer.Draw();
 
+            ClearScreenIfPending();
             FrameGpuProfiler.Mark("ui");
             if (!Skipped("ui")) UIRenderer.Draw();
 

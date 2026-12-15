@@ -155,7 +155,7 @@ namespace Hedra.Engine.Rendering.Effects
                 kernel.Unbind();
 
                 FrameGpuProfiler.Mark("ssao-composition");
-                if (present) { DrawFBO.Unbind(); Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight); Renderer.Disable(EnableCap.DepthTest); }
+                if (present) { DrawFBO.Unbind(); DrawManager.ClearScreenIfPending(); Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight); Renderer.Disable(EnableCap.DepthTest); }
                 else DrawFBO.Bind();
                 Ssao.SecondPassShader.Bind();
                 Renderer.Uniform1(Ssao.PresentUniform, present ? 1 : 0);
@@ -284,7 +284,11 @@ namespace Hedra.Engine.Rendering.Effects
                 Ssao.FirstPass.Bind(false);
                 World.Draw(WorldRenderType.Water);
                 Ssao.FirstPass.Unbind();
+            }
 
+            // Only water marks pixels as reflective; without water the reflections are all zero.
+            if (GameSettings.UseSSR && WorldRenderer.WaterCommandsDrawn != 0)
+            {
                 FrameGpuProfiler.Mark("reflections");
                 SSR.Pass(WaterFbo, SSRFBO);
                 FrameGpuProfiler.Mark("reflection-composition");
@@ -313,6 +317,7 @@ namespace Hedra.Engine.Rendering.Effects
             }
 
             FrameGpuProfiler.Mark("final-copy-fxaa");
+            if (Renderer.FBOBound == 0) DrawManager.ClearScreenIfPending();
             Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight);
             if (!present && GameSettings.FXAA)
                 DrawFXAAQuad(FinalFbo.TextureId[0], GameSettings.Bloom ? AdditiveFbo.TextureId[0] : 0);

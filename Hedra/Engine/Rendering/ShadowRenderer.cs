@@ -75,19 +75,23 @@ namespace Hedra.Engine.Rendering
         }
 
         /*
-         * The map only holds static geometry and the light moves slowly, so it is redrawn
-         * every few frames. Lookups keep using the matrix the map was drawn with
-         * (ShadowMvp only changes when the map is redrawn), so the map and its lookups never disagree.
+         * The map only holds static terrain and the light moves slowly, so it is redrawn
+         * every other frame (culling included). Lookups keep using the matrix the map was
+         * drawn with (ShadowMvp only changes when the map is redrawn), so the map and its
+         * lookups never disagree.
          */
-        private static readonly int RenderInterval = int.TryParse(System.Environment.GetEnvironmentVariable("HEDRA_EXP_SHADOW_EVERY"), out var every) ? System.Math.Max(1, every) : 1;
+        private static readonly int RenderInterval = int.TryParse(System.Environment.GetEnvironmentVariable("HEDRA_SHADOW_INTERVAL"), out var every) ? System.Math.Max(1, every) : 2;
         private static Matrix4x4 _pendingMvp;
         private static bool _mapValid;
         private static int _frame;
 
-        public static bool NeedsRender()
+        /// <summary>Whether the shadow map is redrawn this frame.</summary>
+        public static bool RenderThisFrame { get; private set; } = true;
+
+        public static void BeginFrame()
         {
             _frame++;
-            return !_mapValid || _frame % RenderInterval == 0;
+            RenderThisFrame = !_mapValid || _frame % RenderInterval == 0;
         }
 
         public static void Bind()

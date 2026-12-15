@@ -43,6 +43,8 @@ namespace Hedra.Engine.Rendering
         public static BufferBalancer InstanceBuffer { get; private set; }
         public static BufferBalancer WaterBuffer { get; private set; }
         public static bool ShowWaterBackfaces { get; set; }
+        /// <summary>Draw commands issued by the last water draw; zero means no water pixels were written.</summary>
+        public static int WaterCommandsDrawn { get; private set; }
         public static Texture3D NoiseTexture { get; private set; }
         public static Texture2D DuDvMap { get; private set; }
         public static Texture2D NormalMap { get; private set; }
@@ -129,6 +131,7 @@ namespace Hedra.Engine.Rendering
         public static void Render(Dictionary<Vector2, Chunk> ToDraw, Dictionary<Vector2, Chunk> ToDrawShadow,
             WorldRenderType Type)
         {
+            if (Type == WorldRenderType.Water) WaterCommandsDrawn = 0;
             if (ToDraw.Count == 0 || GameSettings.HideWorld) return;
             if ((Type & WorldRenderType.Static) == WorldRenderType.Static)
             {
@@ -158,7 +161,7 @@ namespace Hedra.Engine.Rendering
 
         private static void TerrainDraw(Dictionary<Vector2, Chunk> ToDraw, Dictionary<Vector2, Chunk> ShadowDraw)
         {
-            if (GameSettings.Shadows && ShadowRenderer.NeedsRender())
+            if (GameSettings.Shadows && ShadowRenderer.RenderThisFrame)
             {
                 FrameGpuProfiler.Mark("shadow-map");
                 ShadowRenderer.Bind();
@@ -226,7 +229,7 @@ namespace Hedra.Engine.Rendering
 
             WaterBind();
 
-            WaterBuffer.Draw(ToDraw);
+            WaterCommandsDrawn = WaterBuffer.Draw(ToDraw);
 
             WaterUnBind();
         }

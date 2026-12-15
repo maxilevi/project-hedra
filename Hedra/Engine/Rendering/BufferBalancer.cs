@@ -45,8 +45,10 @@ namespace Hedra.Engine.Rendering
         // Profiling counters (read and reset by the frame profiler).
         public static long IndicesDrawn, ShadowIndicesDrawn, CommandsDrawn;
 
-        public void Draw(Dictionary<Vector2, Chunk> ToDraw)
+        /// <returns>The number of draw commands issued.</returns>
+        public int Draw(Dictionary<Vector2, Chunk> ToDraw)
         {
+            var commands = 0;
             for (var i = 0; i < _buffers.Length; i++)
             {
                 var B = _buffers[i];
@@ -55,11 +57,13 @@ namespace Hedra.Engine.Rendering
                 var drawCount = B.BuildCounts(ToDraw);
                 for (var c = 0; c < drawCount; c++) IndicesDrawn += B.Counts[c];
                 CommandsDrawn += drawCount;
+                commands += drawCount;
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, B.Counts, DrawElementsType.UnsignedInt, B.Offsets,
                     drawCount);
                 B.UnbindIndices();
                 B.Unbind();
             }
+            return commands;
         }
 
         public void DrawShadows(Dictionary<Vector2, Chunk> ShadowDraw, ref IntPtr[] ShadowOffsets,
