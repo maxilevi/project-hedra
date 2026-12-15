@@ -7,6 +7,8 @@ using System.Threading;
 using Hedra.Engine.Generation.ChunkSystem;
 using Hedra.Engine.IO;
 using Hedra.Engine.Management;
+using Hedra.Engine.EntitySystem;
+using Hedra.EntitySystem;
 using Hedra.Engine.Player;
 using Hedra.Game;
 
@@ -35,6 +37,12 @@ namespace Hedra.Engine.Generation
         private static TimeSpan _cpuStart;
         private static long _busyStart;
         public static bool Enabled => !string.IsNullOrEmpty(CharacterPath);
+        /* HEDRA_PHYSICS_MOBS=N spawns N hostile mobs around the player once the area is ready and times the
+         * frames that follow; the player is kept alive so the mobs keep chasing and fighting. */
+        private static readonly int PhysicsMobs =
+            int.TryParse(Environment.GetEnvironmentVariable("HEDRA_PHYSICS_MOBS"), out var mobs) ? mobs : 0;
+        private static int _physicsFrames;
+        private static bool _physicsReported;
 
         public static void Update()
         {
@@ -47,6 +55,7 @@ namespace Hedra.Engine.Generation
                     System.IO.Directory.CreateDirectory(ScreenshotFolder);
                     Log.WriteLine($"GEN_SCREENSHOT file={Recorder.SaveScreenshot(ScreenshotFolder.TrimEnd('/') + "/")}");
                 }
+                if (PhysicsMobs > 0) UpdatePhysicsLoad();
                 if (HoldClock.Elapsed.TotalSeconds >= HoldSeconds) Engine.Program.GameWindow.Close();
                 return;
             }
@@ -130,6 +139,66 @@ namespace Hedra.Engine.Generation
                 HoldClock.Start();
                 if (HoldSeconds == 0) Engine.Program.GameWindow.Close();
             }
+        }
+
+        private static void UpdatePhysicsLoad()
+        {
+            var player = LocalPlayer.Instance;
+            if (_physicsFrames > 60) _physicsDamage += player.MaxHealth - player.Health;
+            player.Health = player.MaxHealth;
+            if (_physicsFrames++ == 0)
+            {
+                /* The benchmark freezes the character at its saved spot, which can be in the air; stand it on the
+                 * ground so mobs can reach it. */
+                player.Position = new Vector3(player.Position.X,
+                    Hedra.Engine.PhysicsSystem.Physics.HeightAtPosition(player.Position.X, player.Position.Z), player.Position.Z);
+                var types = new[] { MobType.Wolf, MobType.Boar, MobType.Skeleton, MobType.Gorilla, MobType.Bear };
+                var rng = new Random(1234);
+                for (var i = 0; i < PhysicsMobs; ++i)
+                {
+                    var angle = rng.NextDouble() * Math.PI * 2;
+                    var distance = 12 + rng.NextDouble() * 23;
+                    var position = player.Position + new Vector3((float)(Math.Cos(angle) * distance), 0,
+                        (float)(Math.Sin(angle) * distance));
+                    var mob = World.SpawnMob(types[i % types.Length], position, rng);
+                    if (mob != null) _physicsSpawned.Add(mob);
+                    var damage = mob?.SearchComponent<Hedra.Components.DamageComponent>();
+                    if (damage != null)
+                        damage.OnDeadEvent += A => Log.WriteLine($"PHYS_DEATH {A.Victim.Name} by={A.Damager?.Name ?? "none"} type={A.DamageType} amount={A.Amount:F0}");
+                }
+                Log.WriteLine($"PHYS_START mobs={PhysicsMobs} bodies={Bullet.BulletPhysics.RigidbodyCount} in_simulation={Bullet.BulletPhysics.ObjectsInSimulation}");
+                /* Let spawning settle before measuring. */
+                return;
+            }
+            if (_physicsFrames == 60)
+            {
+                GenerationMetrics.Reset();
+                _physicsClock.Restart();
+            }
+            if (!_physicsReported && _physicsFrames > 60 && HoldClock.Elapsed.TotalSeconds >= HoldSeconds - 0.5)
+            {
+                _physicsReported = true;
+                var frames = _physicsFrames - 60;
+                Log.WriteLine($"PHYS_RESULT frames={frames} seconds={_physicsClock.Elapsed.TotalSeconds:F2} fps={frames / _physicsClock.Elapsed.TotalSeconds:F1} bodies={Bullet.BulletPhysics.RigidbodyCount} in_simulation={Bullet.BulletPhysics.ObjectsInSimulation} entities={World.Entities.Count} player_damage={_physicsDamage:F0} engaged={CountEngaged()}");
+                GenerationMetrics.Report(Line => Log.WriteLine($"PHYS {Line}"));
+                foreach (var mob in _physicsSpawned)
+                {
+                    var ai = mob.GetComponents<IComponent<IEntity>>().FirstOrDefault(C => C.GetType().Name.Contains("AI"));
+                    Log.WriteLine($"PHYS_MOB {mob.Name} dead={mob.IsDead} disposed={mob.Disposed} distance={(mob.Position - player.Position).Length():F0} dy={mob.Position.Y - player.Position.Y:F0} ai={ai?.GetType().Name} moving={mob.IsMoving} stuck={mob.IsStuck}");
+                }
+            }
+        }
+
+        private static readonly Stopwatch _physicsClock = new Stopwatch();
+        private static float _physicsDamage;
+        private static readonly List<IEntity> _physicsSpawned = new List<IEntity>();
+
+        /* Hostile mobs within 12 units of the player, i.e. ones that reached it. */
+        private static int CountEngaged()
+        {
+            var player = LocalPlayer.Instance;
+            return World.Entities.Count(E => E != player && !E.IsDead && E.SearchComponent<Hedra.AISystem.HostileAIComponent>() != null
+                && new Vector2(E.Position.X - player.Position.X, E.Position.Z - player.Position.Z).LengthSquared() < 12 * 12);
         }
 
         /* Fingerprint of the generated area, to check that optimizations leave the world unchanged.

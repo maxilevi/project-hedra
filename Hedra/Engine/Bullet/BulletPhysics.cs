@@ -122,10 +122,10 @@ namespace Hedra.Engine.Bullet
         {
             lock (_bulletLock)
             {
-                CalculateActiveOffsets();
-                UpdateActivations();
-                _dynamicsWorld.StepSimulation(DeltaTime);
-                CheckForCollisionEvents();
+                using (Generation.GenerationMetrics.Measure("physics_active_offsets")) CalculateActiveOffsets();
+                using (Generation.GenerationMetrics.Measure("physics_activations")) UpdateActivations();
+                using (Generation.GenerationMetrics.Measure("physics_step")) _dynamicsWorld.StepSimulation(DeltaTime);
+                using (Generation.GenerationMetrics.Measure("physics_events")) CheckForCollisionEvents();
             }
         }
 
