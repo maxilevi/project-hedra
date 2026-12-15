@@ -4179,6 +4179,9 @@
         <None Update="Shaders\Includes\Lighting.shader">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
+        <None Update="Shaders\Includes\ViewPosition.shader">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
         <None Include="..\project-hedra-assets\Sounds\BoatMove.ogg">
             <Link>Sounds\BoatMove.ogg</Link>
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

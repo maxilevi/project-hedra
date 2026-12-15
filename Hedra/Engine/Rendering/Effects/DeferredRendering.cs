@@ -78,9 +78,11 @@ namespace Hedra.Engine.Rendering.Effects
             attachments[2] = FramebufferAttachment.ColorAttachment2;
 
             var formats = new PixelInternalFormat[3];
-            // Colour and normals fit half floats; view-space position and depth keep full precision.
+            // Colour and normals fit half floats. View-space position is rebuilt from the depth
+            // target (DepthPass) wherever it is needed, so attachment 1 is only a minimal
+            // placeholder that keeps the shaders' output locations unchanged.
             formats[0] = PixelInternalFormat.Rgba16f;
-            formats[1] = PixelInternalFormat.Rgba32f;
+            formats[1] = PixelInternalFormat.R8;
             formats[2] = PixelInternalFormat.Rgba16f;
 
             FirstPass = new FBO(new Size(GameSettings.RenderWidth, GameSettings.RenderHeight), attachments, formats, false, false,
@@ -207,13 +209,13 @@ namespace Hedra.Engine.Rendering.Effects
             shader.SetUniform("SampleStride", SampleStride);
             if (perspective)
             {
-                shader.SetUniform("Position1", 0); shader.SetUniform("Normal2", 1);
+                shader.SetUniform("Normal2", 1);
                 shader.SetUniform("Random3", 2); shader.SetUniform("SampleDepth", 3);
                 shader.SetUniform("Projection", Projection);
             }
             else
             {
-                Renderer.Uniform1(PositionSampler, 0); Renderer.Uniform1(NormalSampler, 1);
+                Renderer.Uniform1(NormalSampler, 1);
                 Renderer.Uniform1(RandomSampler, 2); Renderer.Uniform1(KernelDepthSampler, 3);
                 Renderer.UniformMatrix4x4(ProjectionUniform, false, ref Projection);
             }

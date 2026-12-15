@@ -1,7 +1,9 @@
 #version 330 core
 
+!include<"Includes/ViewPosition.shader">
+
 uniform sampler2D gFinalImage;
-uniform sampler2D gPosition;
+uniform sampler2D gDepth;
 uniform sampler2D gNormal;
 uniform sampler2D gExtraComponents;
 uniform sampler2D gColor;
@@ -43,10 +45,8 @@ void main()
     if (normalSample.w < 0.01) discard;
     Metallic = 1.0;
 
-    vec4 positionSample = textureLod(gPosition, TexCoords, int(2.0));
-
     vec3 viewNormal = vec3(normalSample);
-    vec3 viewPos = positionSample.xyz;
+    vec3 viewPos = view_position_from_depth(TexCoords, textureLod(gDepth, TexCoords, int(2.0)).r, projection);
     vec3 albedo = texture(gFinalImage, vec2(TexCoords.x, 1.0 - TexCoords.y)).rgb;
 
     float realFresnel = clamp(dot(normalize(viewNormal), normalize(viewPos)) + 0.5, 0.0, 1.0);
@@ -113,7 +113,7 @@ vec3 BinarySearch(inout vec3 dir, inout vec3 hitCoord, inout float dDepth)
         projectedCoord.xy /= projectedCoord.w;
         projectedCoord.xy = projectedCoord.xy * 0.5 + 0.5;
 
-        depth = textureLod(gPosition, projectedCoord.xy, int(2.0)).z;
+        depth = textureLod(gDepth, projectedCoord.xy, int(2.0)).r;
 
 
         dDepth = hitCoord.z - depth;
@@ -151,7 +151,7 @@ vec4 RayMarch(vec3 dir, inout vec3 hitCoord, out float dDepth)
         projectedCoord.xy /= projectedCoord.w;
         projectedCoord.xy = projectedCoord.xy * 0.5 + 0.5;
 
-        depth = textureLod(gPosition, projectedCoord.xy, int(2.0)).z;
+        depth = textureLod(gDepth, projectedCoord.xy, int(2.0)).r;
         if (depth > 1000.0)
         continue;
 

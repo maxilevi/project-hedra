@@ -177,6 +177,7 @@ namespace Hedra.Engine.Windowing
         Depth24Stencil8 = GLEnum.Depth24Stencil8,
         Rgb32f = GLEnum.Rgb32f,
         R32f = GLEnum.R32f,
+        R8 = GLEnum.R8,
         Rg32f = GLEnum.RG32f,
         DepthComponent16 = GLEnum.DepthComponent16
     }

@@ -331,7 +331,7 @@ namespace Hedra.Engine.Rendering
             WaterShader.SetUniform("depthMap", 0);
             Renderer.ActiveTexture(TextureUnit.Texture0);
             Renderer.BindTexture(TextureTarget.Texture2D,
-                GameSettings.SSAO && GameSettings.Quality ? DrawManager.MainBuffer.Ssao.FirstPass.TextureId[1] : 0);
+                GameSettings.SSAO && GameSettings.Quality ? DrawManager.MainBuffer.Ssao.DepthPass.TextureId[0] : 0);
 
             WaterShader.SetUniform("dudvMap", 1);
             Renderer.ActiveTexture(TextureUnit.Texture1);

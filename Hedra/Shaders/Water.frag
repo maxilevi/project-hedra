@@ -46,9 +46,10 @@ float toLinearDepth(float zDepth) {
 }
 
 float calculateWaterDepth(vec2 texCoords){
-    float depth = texture(depthMap, texCoords).w;
-    float floorDistance = toLinearDepth(depth);
-    depth = gl_FragCoord.z;
+    // The view depth target holds view-space z (negative in front of the camera, zero for sky).
+    float viewZ = texture(depthMap, texCoords).r;
+    float floorDistance = viewZ < 0.0 ? -viewZ : 2048.0;
+    float depth = gl_FragCoord.z;
     float waterDistance = toLinearDepth(depth);
     return floorDistance - waterDistance;
 }

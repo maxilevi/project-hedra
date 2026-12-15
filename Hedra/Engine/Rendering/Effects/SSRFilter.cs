@@ -27,9 +27,9 @@ namespace Hedra.Engine.Rendering.Effects
             SSRShader["projection"] = Renderer.ProjectionMatrix;
             SSRShader["view"] = Renderer.ModelViewMatrix;
 
-            SSRShader["gPosition"] = 0;
+            SSRShader["gDepth"] = 0;
             Renderer.ActiveTexture(TextureUnit.Texture0);
-            Renderer.BindTexture(TextureTarget.Texture2D, DrawManager.MainBuffer.Ssao.FirstPass.TextureId[1]);
+            Renderer.BindTexture(TextureTarget.Texture2D, DrawManager.MainBuffer.Ssao.DepthPass.TextureId[0]);
 
 
             SSRShader["gNormal"] = 1;

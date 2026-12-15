@@ -1,8 +1,9 @@
 #version 330 core
 
+!include<"Includes/ViewPosition.shader">
+
 in vec2 TexCoords;
 
-uniform sampler2D Position1;
 uniform sampler2D SampleDepth;
 uniform sampler2D Normal2;
 uniform sampler2D Random3;
@@ -88,22 +89,13 @@ void main()
 
     // The kernel may run below the G-buffer resolution: read the nearest
     // G-buffer texel so positions and normals are never blended across edges.
-    ivec2 gbufferTexel = ivec2(TexCoords * vec2(textureSize(Position1, 0)));
-    vec4 positionSample = texelFetch(Position1, gbufferTexel, int(0.0));
-    vec3 fragPos = positionSample.xyz;
+    vec2 gbufferSize = vec2(textureSize(SampleDepth, 0));
+    ivec2 gbufferTexel = ivec2(TexCoords * gbufferSize);
     vec4 normalSample = texelFetch(Normal2, gbufferTexel, int(0.0));
     float isWater = normalSample.a;
     if (isWater > 0.0) return;
 
-    // SkyGradient writes this sentinel and has no surface to occlude. Require
-    // exact zero vectors so linearly filtered sky/geometry edges keep the kernel.
-    if (positionSample.w < 0.0 && all(equal(fragPos, vec3(0.0))) &&
-        all(equal(normalSample.rgb, vec3(0.0)))) {
-        Color = vec4(1.0);
-        return;
-    }
-
-    // Particles, lines, outlines and SSAO-exempt meshes write a zero normal;
+    // The sky, particles, lines, outlines and SSAO-exempt meshes write a zero normal;
     // normalize(vec3(0)) is NaN and would poison the whole kernel.
     if (dot(normalSample.rgb, normalSample.rgb) < 0.000000000001) {
         Color = vec4(1.0);
@@ -111,6 +103,9 @@ void main()
     }
 
     vec3 normal = normalize(normalSample.rgb);
+    // The G-buffer keeps view-space depth only; rebuild the position at the texel centre.
+    float fragDepth = texelFetch(SampleDepth, gbufferTexel, int(0.0)).r;
+    vec3 fragPos = view_position_from_depth((vec2(gbufferTexel) + 0.5) / gbufferSize, fragDepth, Projection);
     // Tile the 4x4 rotation noise over output pixels; the composition pass
     // box-filters 4x4 output texels, which averages exactly one tile.
     vec3 randomVec = texelFetch(Random3, ivec2(gl_FragCoord.xy) & int(3.0), int(0.0)).xyz * vec3(2.0, 2.0, 1.0) - vec3(1.0, 1.0, 0.0);

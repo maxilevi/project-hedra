@@ -138,9 +138,6 @@ namespace Hedra.Engine.Rendering.Effects
                 // Both SSAO shaders write alpha one and replace their targets.
                 Renderer.Disable(EnableCap.Blend);
 
-                Renderer.ActiveTexture(TextureUnit.Texture0);
-                Renderer.BindTexture(TextureTarget.Texture2D, Ssao.FirstPass.TextureId[1]);
-
                 Renderer.ActiveTexture(TextureUnit.Texture1);
                 Renderer.BindTexture(TextureTarget.Texture2D, Ssao.FirstPass.TextureId[2]);
 
