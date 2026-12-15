@@ -15,10 +15,11 @@ namespace Hedra.Engine.Management
             _cache = new Dictionary<TrackItem, object>();
         }
 
-        protected void RegisterStateItem(Func<object> Getter, Action<object> Setter, bool ReleaseFirst = false)
+        protected void RegisterStateItem(Func<object> Getter, Action<object> Setter, bool ReleaseFirst = false,
+            bool IsAngle = false)
         {
             if (_state) throw new ArgumentException("A state cannot be registeres while the manager is active.");
-            _trackItems.Add(new TrackItem(Getter, Setter, ReleaseFirst));
+            _trackItems.Add(new TrackItem(Getter, Setter, ReleaseFirst, IsAngle));
         }
 
         public virtual void CaptureState()

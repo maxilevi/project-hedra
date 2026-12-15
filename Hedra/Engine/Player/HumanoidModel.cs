@@ -53,7 +53,7 @@ namespace Hedra.Engine.Player
         private AreaSound _modelSound;
         private Vector3 _previousPosition;
         private Vector3 _rotation;
-        private Quaternion _rotationQuaternion;
+        private Quaternion _rotationQuaternion = Quaternion.Identity;
 
 
         public HumanoidModel(IHumanoid Human, HumanoidModelTemplate Template) : base(Human)
@@ -395,13 +395,8 @@ namespace Hedra.Engine.Player
             _modelSound.Pitch = Human.Speed / PitchSpeed;
             var rotation = TargetRotation * Mathf.Radian;
             _rotationQuaternion = Quaternion.Slerp(_rotationQuaternion, QuaternionMath.FromEuler(rotation),
-                Time.IndependentDeltaTime * 8f);
-            var a = _rotationQuaternion.ToEuler();
-            if (a.IsInvalid())
-            {
-                int b = 0;
-            }
-            Model.LocalRotation = a;
+                Mathf.SmoothFactor(8f, Time.IndependentDeltaTime));
+            Model.LocalRotation = _rotationQuaternion.ToEuler();
             LocalRotation = Model.LocalRotation;
             HandleTransformationMatrix();
             HandleState();
