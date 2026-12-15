@@ -197,15 +197,20 @@ namespace Hedra.Engine.StructureSystem
             /* Beware! This is created locally and we don't maintain a static instance because of multi-threading issues. */
             var distribution = new RandomDistribution(true);
             var checker = _structureChecker;
-            foreach (var Offset in RegisterSearch(checker, ChunkOffset, maxSearchRadius))
+            void Process(Vector2 Offset)
             {
                 try
                 {
                     /* Sample with the offset's own region. Using the requesting chunk's region made the result depend
                      * on which neighbour got there first, and MapBuilder caches by position only. */
                     var offsetRegion = Offset == ChunkOffset ? region : World.BiomePool.GetRegion(Offset.ToVector3());
-                    var design = MapBuilder.Sample(World.ToChunkSpace(Offset).ToVector3(), offsetRegion);
-                    if (design != null && design.MeetsRequirements(Offset))
+                    StructureDesign design;
+                    using (GenerationMetrics.Measure("discovery_sample"))
+                        design = MapBuilder.Sample(World.ToChunkSpace(Offset).ToVector3(), offsetRegion);
+                    bool meets;
+                    using (GenerationMetrics.Measure("discovery_requirements"))
+                        meets = design != null && design.MeetsRequirements(Offset);
+                    if (meets)
                         design.PlaceDesign(Offset, distribution, offsetRegion, World.StructureHandler.StructureItems, true);
                 }
                 catch (Exception e)
@@ -219,7 +224,15 @@ namespace Hedra.Engine.StructureSystem
                     checker.CompletePosition(Offset);
                 }
             }
-            checker.WaitForRange(ChunkOffset);
+            List<Vector2> claimed;
+            using (GenerationMetrics.Measure("discovery_register"))
+                claimed = RegisterSearch(checker, ChunkOffset, maxSearchRadius);
+            GenerationMetrics.Count("discovery_offsets_claimed", claimed.Count);
+            foreach (var Offset in claimed)
+                if (checker.TryBegin(Offset)) Process(Offset);
+            /* Offsets other chunks registered but have not reached yet are processed here rather than waited on. */
+            using (GenerationMetrics.Measure("discovery_wait"))
+                checker.WaitForRange(ChunkOffset, Process);
         }
 
         public void CheckLandforms(Vector2 ChunkOffset)
@@ -261,7 +274,7 @@ namespace Hedra.Engine.StructureSystem
             var distribution = new RandomDistribution(true);
             var checker = _landformChecker;
             var radius = maxSearchRadius / Chunk.Width * 2;
-            foreach (var Offset in checker.RegisterRange(Key, ChunkOffset, Math.Min(-2, -radius), Math.Max(2, radius)))
+            void Process(Vector2 Offset)
             {
                 try
                 {
@@ -277,7 +290,9 @@ namespace Hedra.Engine.StructureSystem
                     checker.CompletePosition(Offset);
                 }
             }
-            checker.WaitForRange(Key);
+            foreach (var Offset in checker.RegisterRange(Key, ChunkOffset, Math.Min(-2, -radius), Math.Max(2, radius)))
+                if (checker.TryBegin(Offset)) Process(Offset);
+            checker.WaitForRange(Key, Process);
         }
 
         private void SampleLandform(Vector2 Offset, RandomDistribution Rng)

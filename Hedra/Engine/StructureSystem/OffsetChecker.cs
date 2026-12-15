@@ -17,6 +17,10 @@ public class OffsetChecker
     private sealed class PendingPosition
     {
         public readonly int Owner = Thread.CurrentThread.ManagedThreadId;
+        /* 0 while claimed but not started, 1 once a thread has started processing it. */
+        public int Started;
+        /* The thread processing it, once started. */
+        public int Processor;
         public readonly TaskCompletionSource<bool> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private readonly Dictionary<Vector2, PendingPosition> _pending = new();
@@ -91,6 +95,22 @@ public class OffsetChecker
         return newPositions;
     }
 
+    /* Claims a registered position for processing. Every position is processed by exactly one
+     * thread: its registering thread, or a thread that is waiting on it and got there first. */
+    public bool TryBegin(Vector2 Position)
+    {
+        PendingPosition pending;
+        lock (_checkedPositionsLock) _pending.TryGetValue(Position, out pending);
+        return pending == null || Begin(pending);
+    }
+
+    private static bool Begin(PendingPosition Pending)
+    {
+        if (Interlocked.CompareExchange(ref Pending.Started, 1, 0) != 0) return false;
+        Volatile.Write(ref Pending.Processor, Thread.CurrentThread.ManagedThreadId);
+        return true;
+    }
+
     public void CompletePosition(Vector2 Position, Exception Failure = null)
     {
         PendingPosition pending;
@@ -100,19 +120,33 @@ public class OffsetChecker
         else pending.Completion.TrySetException(Failure);
     }
 
-    public void WaitForRange(Vector2 Original)
+    /* Waits until every position in Original's range has been processed. Positions that another
+     * thread registered but has not started yet are processed here with Process instead of waiting
+     * for that thread to reach them; Process must call CompletePosition. */
+    public void WaitForRange(Vector2 Original, Action<Vector2> Process = null)
     {
-        var dependencies = new List<Task>();
+        var dependencies = new List<(Vector2 Position, PendingPosition Pending)>();
         lock (_checkedPositionsLock)
         {
             if (!_offsetsToCheckedStructures.TryGetValue(Original, out var positions)) return;
             foreach (var position in positions)
-                if (_pending.TryGetValue(position, out var pending) && !pending.Completion.Task.IsCompletedSuccessfully
-                    && (pending.Owner != Thread.CurrentThread.ManagedThreadId || pending.Completion.Task.IsCompleted))
-                    dependencies.Add(pending.Completion.Task);
+                if (_pending.TryGetValue(position, out var pending) && !pending.Completion.Task.IsCompletedSuccessfully)
+                    dependencies.Add((position, pending));
         }
-        // The dictionary lock must be released before waiting for other builders.
-        foreach (var dependency in dependencies) dependency.GetAwaiter().GetResult();
+        // The dictionary lock must be released before processing or waiting.
+        if (Process != null)
+            foreach (var (position, pending) in dependencies)
+                if (Begin(pending))
+                    Process(position);
+        foreach (var (_, pending) in dependencies)
+        {
+            var current = Thread.CurrentThread.ManagedThreadId;
+            // Never wait on a position this thread is processing further up its stack (nested discovery),
+            // nor on one it claimed and has not started: neither can complete while we wait.
+            if (Volatile.Read(ref pending.Processor) == current) continue;
+            if (pending.Owner == current && Volatile.Read(ref pending.Started) == 0) continue;
+            pending.Completion.Task.GetAwaiter().GetResult();
+        }
     }
 
     /* True while any registered range still references the position, i.e. a revisit would not sample it again. */

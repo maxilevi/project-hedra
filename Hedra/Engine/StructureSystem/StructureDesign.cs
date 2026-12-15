@@ -54,8 +54,10 @@ namespace Hedra.Engine.StructureSystem
         {
             using var profile = GenerationMetrics.Measure("structure_placement_total");
             CollidableStructure placed = null;
+            var lockWait = GenerationMetrics.Measure("structure_check_lock_wait");
             lock (CheckLock)
             {
+                lockWait.Dispose();
                 Distribution.Seed = BuildRngSeed(ChunkPosition);
                 var targetPosition = BuildTargetPosition(ChunkPosition, Distribution);
                 if (ShouldSetup(ChunkPosition, ref targetPosition, Items, Biome, Distribution) &&

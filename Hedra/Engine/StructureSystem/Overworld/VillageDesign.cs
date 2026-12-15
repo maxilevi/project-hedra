@@ -62,14 +62,21 @@ namespace Hedra.Engine.StructureSystem.Overworld
 
         protected override CollidableStructure Setup(Vector3 TargetPosition, Random Rng)
         {
-            var structure = base.Setup(TargetPosition, Rng, BuildVillageObject(TargetPosition));
+            CollidableStructure structure;
+            using (GenerationMetrics.Measure("village_setup_base"))
+                structure = base.Setup(TargetPosition, Rng, BuildVillageObject(TargetPosition));
             var region = World.BiomePool.GetRegion(TargetPosition);
-            var builder = new VillageAssembler(structure, VillageLoader.Designer[region.Structures.VillageType], Rng);
+            VillageAssembler builder;
+            using (GenerationMetrics.Measure("village_setup_assembler"))
+                builder = new VillageAssembler(structure, VillageLoader.Designer[region.Structures.VillageType], Rng);
             structure.Mountain.Radius = builder.Size * PlateauVillageRatio;
             structure.Mountain.Hardness = 1.5f;
-            var design = builder.DesignVillage();
+            PlacementDesign design;
+            using (GenerationMetrics.Measure("village_setup_design"))
+                design = builder.DesignVillage();
             design.Translate(TargetPosition);
-            builder.PlaceGroundwork(design);
+            using (GenerationMetrics.Measure("village_setup_groundwork"))
+                builder.PlaceGroundwork(design);
 
             structure.Parameters.Set("Builder", builder);
             structure.Parameters.Set("Design", design);

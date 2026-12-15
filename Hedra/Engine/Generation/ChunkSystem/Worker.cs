@@ -25,6 +25,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
             _workerThread.Start();
         }
 
+        /* Total wall time spent running jobs, across all workers (benchmark reporting). */
+        public static long BusyTicks;
+
         public bool IsWorking => Volatile.Read(ref _action) != null;
         public object Owner { get; private set; }
 
@@ -33,6 +36,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             while (!GameSettings.TestingMode && (Engine.Program.GameWindow?.Exists ?? false))
             {
                 _resetEvent.WaitOne();
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
                     Volatile.Read(ref _action)?.Invoke();
@@ -43,6 +47,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 }
                 finally
                 {
+                    Interlocked.Add(ref BusyTicks, System.Diagnostics.Stopwatch.GetTimestamp() - start);
                     Owner = null;
                     Volatile.Write(ref _action, null);
                     _completed?.Invoke();

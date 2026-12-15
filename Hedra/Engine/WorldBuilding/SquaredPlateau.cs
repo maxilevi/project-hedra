@@ -48,9 +48,11 @@ namespace Hedra.Engine.WorldBuilding
             return new BoundingBox(Position, Width * BorderMultiplier);
         }
 
-        public override BasePlateau Clone()
+        public override BasePlateau Clone() => Clone(BaseHeightAt(Position));
+
+        public override BasePlateau Clone(float BaseHeight)
         {
-            return new RoundedPlateau(Position, Width)
+            return new RoundedPlateau(Position, Width, BaseHeight)
             {
                 Hardness = Hardness,
                 NoPlants = NoPlants,

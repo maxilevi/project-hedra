@@ -53,6 +53,8 @@ namespace Hedra.Engine.StructureSystem.VillageSystem.Builders
             return _designer.CreateDesign();
         }
 
+        private readonly Dictionary<Vector2, float> _baseHeights = new();
+
         public void PlaceGroundwork(PlacementDesign Design)
         {
             Design.Markets = LoopStructures(Design.Markets, _marketBuilder, _marketWellBuilder);
@@ -61,13 +63,15 @@ namespace Hedra.Engine.StructureSystem.VillageSystem.Builders
             Design.Farms = LoopStructures(Design.Farms, _farmBuilder);
             Design.Stables = LoopStructures(Design.Stables, _stableBuilder);
             Design.Generics = LoopStructures(Design.Generics, _genericBuilder);
-            _designer.FinishPlacements(_structure, Design);
+            using (Hedra.Engine.Generation.GenerationMetrics.Measure("groundwork_finish"))
+                _designer.FinishPlacements(_structure, Design);
         }
 
         private List<T> LoopStructures<T>(IList<T> Parameters, params Builder<T>[] Builders)
             where T : IBuildingParameters
         {
             var list = Parameters.ToList();
+            var placeScope = Hedra.Engine.Generation.GenerationMetrics.Measure("groundwork_place");
             for (var i = 0; i < Parameters.Count; i++)
             for (var j = 0; j < Builders.Length; j++)
                 if (!Builders[j].Place(Parameters[i], _root.Cache))
@@ -76,12 +80,24 @@ namespace Hedra.Engine.StructureSystem.VillageSystem.Builders
                     break;
                 }
 
+            placeScope.Dispose();
+            var plateauScope = Hedra.Engine.Generation.GenerationMetrics.Measure("groundwork_plateaus");
+            Hedra.Engine.Generation.GenerationMetrics.Count("groundwork_plateau_count", _structure.Plateaux.Length + 1);
             var plateaus = _structure.Plateaux.Concat(new[] { _structure.Mountain }).ToArray();
-            plateaus = plateaus.Select(P => P.Clone()).OrderByDescending(P => P.MaxHeight).ToArray();
+            /* Each pass clones every plateau placed so far; the base height of a position does not change
+             * during setup, so compute it once per position. */
+            plateaus = plateaus.Select(P =>
+            {
+                if (!_baseHeights.TryGetValue(P.Position, out var height))
+                    _baseHeights[P.Position] = height = BasePlateau.BaseHeightAt(P.Position);
+                return P.Clone(height);
+            }).OrderByDescending(P => P.MaxHeight).ToArray();
             for (var i = 0; i < plateaus.Length; ++i)
                 plateaus[i].MaxHeight =
                     World.WorldBuilding.ApplyMultiple(plateaus[i].Position, plateaus[i].MaxHeight,
                         plateaus.Take(i).ToArray());
+            plateauScope.Dispose();
+            using (Hedra.Engine.Generation.GenerationMetrics.Measure("groundwork_underwater"))
             for (var i = 0; i < Parameters.Count; i++)
                 if (IsUnderwater(Parameters[i].Position, plateaus))
                     list.Remove(Parameters[i]);

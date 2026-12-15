@@ -23,6 +23,11 @@ namespace Hedra.Engine.WorldBuilding
             this.Radius = Radius;
         }
 
+        public RoundedPlateau(Vector2 Position, float Radius, float BaseHeight) : base(Position, BaseHeight)
+        {
+            this.Radius = Radius;
+        }
+
         public float Radius { get; set; }
         public float Hardness { get; set; } = 3.0f;
 
@@ -52,9 +57,11 @@ namespace Hedra.Engine.WorldBuilding
             return new BoundingBox(Position, Radius * 2f * BorderMultiplier);
         }
 
-        public override BasePlateau Clone()
+        public override BasePlateau Clone() => Clone(BaseHeightAt(Position));
+
+        public override BasePlateau Clone(float BaseHeight)
         {
-            return new RoundedPlateau(Position, Radius)
+            return new RoundedPlateau(Position, Radius, BaseHeight)
             {
                 Hardness = Hardness,
                 NoPlants = NoPlants,

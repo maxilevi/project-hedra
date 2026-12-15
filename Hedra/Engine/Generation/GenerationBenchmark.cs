@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Linq;
+using System.Threading;
 using Hedra.Engine.Generation.ChunkSystem;
 using Hedra.Engine.IO;
 using Hedra.Engine.Management;
@@ -29,6 +30,8 @@ namespace Hedra.Engine.Generation
         private static bool _started;
         private static bool _finished;
         private static bool _spawnReported;
+        private static TimeSpan _cpuStart;
+        private static long _busyStart;
         public static bool Enabled => !string.IsNullOrEmpty(CharacterPath);
 
         public static void Update()
@@ -51,6 +54,8 @@ namespace Hedra.Engine.Generation
                 GenerationMetrics.Reset();
                 LogMemory("GEN_MEMORY_START");
                 Clock.Start();
+                _cpuStart = ProcessCpuTime();
+                _busyStart = Interlocked.Read(ref Worker.BusyTicks);
                 GameManager.LoadCharacter(DataManager.LoadPlayer(CharacterPath));
                 _position = LocalPlayer.Instance.Position;
                 var center = World.ToChunkSpace(_position);
@@ -60,6 +65,7 @@ namespace Hedra.Engine.Generation
                 for (var z = -radius; z <= radius; ++z)
                     if (x * x + z * z <= radius * radius)
                         Targets.Add(center + new Vector2(x, z) * Chunk.Width);
+                Log.WriteLine($"GEN_STARTUP process_ms={(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds:F0}");
                 Log.WriteLine($"GEN_START seed={World.Seed} center={center} radius={GameSettings.ChunkLoaderRadius} targets={Targets.Count} processors={Environment.ProcessorCount}");
             }
 
@@ -103,12 +109,75 @@ namespace Hedra.Engine.Generation
             {
                 _finished = true;
                 Clock.Stop();
-                Log.WriteLine($"GEN_RESULT status={(ready == Targets.Count && structuresReady ? "complete" : "timeout")} elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} seed={World.Seed} uploaded={ready} targets={Targets.Count} structures_ready={structuresReady}");
+                Log.WriteLine($"GEN_RESULT status={(ready == Targets.Count && structuresReady ? "complete" : "timeout")} elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} seed={World.Seed} uploaded={ready} targets={Targets.Count} structures_ready={structuresReady} cpu_ms={(ProcessCpuTime() - _cpuStart).TotalMilliseconds:F0} worker_busy_ms={(Interlocked.Read(ref Worker.BusyTicks) - _busyStart) * 1000.0 / Stopwatch.Frequency:F0}");
                 GenerationMetrics.Report();
                 LogMemory("GEN_MEMORY_RESULT");
+                LogHash();
                 HoldClock.Start();
                 if (HoldSeconds == 0) Engine.Program.GameWindow.Close();
             }
+        }
+
+        /* Fingerprint of the generated area, to check that optimizations leave the world unchanged.
+         * Blocks are hashed in order; instances and structures may be added in any order, so their
+         * hashes are summed. */
+        private static void LogHash()
+        {
+            ulong blocks = 14695981039346656037UL, instances = 0, structures = 0;
+            var instanceCount = 0;
+            var detail = Environment.GetEnvironmentVariable("HEDRA_GEN_HASH_DETAIL") == "1";
+            static ulong Mix(ulong H, ulong V) => (H ^ V) * 1099511628211UL;
+            static ulong Float(float V) => (ulong)BitConverter.SingleToInt32Bits(MathF.Round(V * 64f) / 64f);
+            foreach (var target in Targets.OrderBy(T => T.X).ThenBy(T => T.Y))
+            {
+                var chunk = World.GetChunkByOffset(target);
+                if (chunk == null || chunk.IsCompressed) { blocks = Mix(blocks, 0xDEAD); continue; }
+                for (var i = 0; i < Chunk.BoundsX * Chunk.BoundsY * Chunk.BoundsZ; ++i)
+                    blocks = Mix(blocks, chunk[i]._bits);
+                ulong chunkInstances = 0;
+                foreach (var instance in chunk.Mesh.InstanceElements.Concat(chunk.Mesh.LodAffectedInstanceElements))
+                {
+                    var m = instance.TransMatrix;
+                    var h = Mix(Mix(Mix(14695981039346656037UL, Float(m.M41)), Float(m.M42)), Float(m.M43));
+                    h = Mix(Mix(Mix(h, Float(m.M11)), Float(m.M22)), Float(m.M33));
+                    instances += h;
+                    instanceCount++;
+                    chunkInstances += h;
+                }
+                if (detail) Log.WriteLine($"GEN_HASH_CHUNK {target} instances={chunkInstances:x16} count={chunk.Mesh.InstanceElements.Length}+{chunk.Mesh.LodAffectedInstanceElements.Length}");
+            }
+            var structureCount = 0;
+            foreach (var structure in World.StructureHandler.StructureItems)
+            {
+                var p = structure.Position;
+                if (detail) Log.WriteLine($"GEN_HASH_STRUCTURE {structure.Design.GetType().Name} {p}");
+                var name = 14695981039346656037UL;
+                foreach (var c in structure.Design.GetType().Name) name = Mix(name, c);
+                structures += Mix(Mix(Mix(name, Float(p.X)), Float(p.Y)), Float(p.Z));
+                structureCount++;
+            }
+            Log.WriteLine($"GEN_HASH blocks={blocks:x16} instances={instances:x16} instance_count={instanceCount} structures={structures:x16} structure_count={structureCount}");
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct RUsage
+        {
+            public long UserSeconds; public long UserMicroseconds;
+            public long SystemSeconds; public long SystemMicroseconds;
+            [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValArray, SizeConst = 14)]
+            public long[] Rest;
+        }
+
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "getrusage")]
+        private static extern int GetRUsage(int Who, out RUsage Usage);
+
+        /* Process.TotalProcessorTime under-reports on macOS; ask the kernel directly. */
+        private static TimeSpan ProcessCpuTime()
+        {
+            if (OperatingSystem.IsWindows()) return Process.GetCurrentProcess().TotalProcessorTime;
+            if (GetRUsage(0, out var usage) != 0) return TimeSpan.Zero;
+            var micro = (usage.UserSeconds + usage.SystemSeconds) * 1000000L + (int)usage.UserMicroseconds + (int)usage.SystemMicroseconds;
+            return TimeSpan.FromTicks(micro * 10);
         }
 
         private static void LogMemory(string Label)

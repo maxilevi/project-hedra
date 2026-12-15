@@ -32,33 +32,48 @@ namespace Hedra.Engine.StructureSystem.VillageSystem
 
         public static MarketCache Market { get; }
 
+        /* Structures build on several generation workers at once and share one cache per village type. */
+        private readonly object _lock = new();
+
         public List<CollisionShape> GrabShapes(string Path)
         {
-            return _colliderCache[Path].DeepClone();
+            List<CollisionShape> shapes;
+            lock (_lock) shapes = _colliderCache[Path];
+            return shapes.DeepClone();
         }
 
         public VertexData GrabModel(string Path)
         {
-            return _modelCache[Path].ToVertexData().ShallowClone();
+            CompressedVertexData model;
+            lock (_lock) model = _modelCache[Path];
+            return model.ToVertexData().ShallowClone();
         }
 
         public Vector3 GrabSize(string Path)
         {
-            return _sizeCache[Path];
+            lock (_lock) return _sizeCache[Path];
         }
 
         public VertexData GetOrCreate(string Path, Vector3 Scale)
         {
-            if (_modelCache.ContainsKey(Path)) return GrabModel(Path);
-            _modelCache.Add(Path, AssetManager.PLYLoader(Path, Vector3.One * Scale).AsCompressed());
-            return GetOrCreate(Path, Scale);
+            lock (_lock)
+            {
+                /* Two builders could both miss and both add the same path, which threw and left the
+                 * structure unbuilt forever. Load under the lock; it happens once per path. */
+                if (!_modelCache.ContainsKey(Path))
+                    _modelCache.Add(Path, AssetManager.PLYLoader(Path, Vector3.One * Scale).AsCompressed());
+            }
+            return GrabModel(Path);
         }
 
         public List<CollisionShape> GetOrCreateShapes(string Path, Vector3 Scale)
         {
-            if (_colliderCache.ContainsKey(Path)) return GrabShapes(Path);
-            _colliderCache.Add(Path, AssetManager.LoadCollisionShapes(Path, Vector3.One * Scale));
-            return GetOrCreateShapes(Path, Scale);
+            lock (_lock)
+            {
+                if (!_colliderCache.ContainsKey(Path))
+                    _colliderCache.Add(Path, AssetManager.LoadCollisionShapes(Path, Vector3.One * Scale));
+            }
+            return GrabShapes(Path);
         }
 
         public static VillageCache FromTemplate(VillageTemplate Template)
