@@ -167,11 +167,8 @@ namespace Hedra.Engine.Player.Inventory
             Renderer.CapHandler.Set(EnableCap.CullFace, cullFace);
         }
 
-        public static int IconsRendered;
-
         private static void Render(ObjectMesh Mesh, CachedIcon Icon)
         {
-            IconsRendered++;
             Icon.Target ??= new FBO(IconSize, IconSize);
             Icon.Rotation = _itemRotation;
             Icon.RenderedFrame = _frame;

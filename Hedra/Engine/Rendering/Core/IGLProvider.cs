@@ -52,7 +52,6 @@ namespace Hedra.Engine.Rendering.Core
         void DeleteVertexArrays(int N, ref uint Id);
         void DepthMask(bool Flag);
         void DepthFunc(Hedra.Engine.Windowing.DepthFunction Func);
-        void Flush();
         void DetachShader(uint V0, uint V1);
         void Disable(EnableCap Cap);
         void DisableVertexAttribArray(uint N);

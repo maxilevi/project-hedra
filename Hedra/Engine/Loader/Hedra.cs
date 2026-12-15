@@ -301,10 +301,8 @@ namespace Hedra.Engine.Loader
                     var outsideMs = frameMs - renderMs - _profileUpdateTicks * msPerTick / _profileRenderCount;
                     Log.WriteLine($"PERF fps={_profileRenderCount / _profileClock.Elapsed.TotalSeconds:F1} render_ms={renderMs:F2} update_ms={_profileUpdateTicks * msPerTick / Math.Max(1, _profileUpdateCount):F2} outside_ms={outsideMs:F2} " +
                                   $"ktris={BufferBalancer.IndicesDrawn / 3000 / _profileRenderCount} shadow_ktris={BufferBalancer.ShadowIndicesDrawn / 3000 / _profileRenderCount} " +
-                                  $"commands={BufferBalancer.CommandsDrawn / _profileRenderCount} chunks={World.DrawingChunks.Count} minimap={Player.MapSystem.Minimap.Redraws} ui_draws={DrawManager.UIRenderer.DrawCount} focused={IsWindowFocused()} icons={Player.Inventory.InventoryItemRenderer.IconsRendered / Math.Max(1, _profileRenderCount)} menu={GameManager.InStartMenu}");
+                                  $"commands={BufferBalancer.CommandsDrawn / _profileRenderCount} chunks={World.DrawingChunks.Count} menu={GameManager.InStartMenu}");
                     BufferBalancer.IndicesDrawn = BufferBalancer.ShadowIndicesDrawn = BufferBalancer.CommandsDrawn = 0;
-                    Player.MapSystem.Minimap.Redraws = 0;
-                    Player.Inventory.InventoryItemRenderer.IconsRendered = 0;
                     _profileClock.Restart();
                     _profileRenderTicks = _profileUpdateTicks = 0;
                     _profileRenderCount = _profileUpdateCount = 0;
@@ -317,12 +315,6 @@ namespace Hedra.Engine.Loader
             if (NewSize.X <= 0 || NewSize.Y <= 0) return;
             GameSettings.SurfaceWidth = NewSize.X;
             GameSettings.SurfaceHeight = NewSize.Y;
-        }
-
-        private static unsafe int IsWindowFocused()
-        {
-            return Silk.NET.GLFW.GlfwProvider.GLFW.Value.GetWindowAttrib((Silk.NET.GLFW.WindowHandle*)Program.GameWindow.Window.Handle,
-                Silk.NET.GLFW.WindowAttributeGetter.Focused) ? 1 : 0;
         }
 
         protected override void FocusChanged(bool IsFocused)

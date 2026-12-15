@@ -43,7 +43,6 @@ namespace Hedra.Engine.Player.MapSystem
         private readonly RenderableTexture _miniMapRing;
         private readonly Panel _panel;
         private readonly LocalPlayer _player;
-        public static int Redraws;
         private Vector3 _lastPosition;
         private int _previousActiveChunks;
         private bool _show;
@@ -214,7 +213,6 @@ namespace Hedra.Engine.Player.MapSystem
             if ((_lastPosition - _player.Position.Xz().ToVector3()).LengthSquared() > 2 ||
                 _previousActiveChunks != _player.Loader.ActiveChunks)
             {
-                Redraws++;
                 Renderer.Enable(EnableCap.DepthTest);
                 var previousFBO = Renderer.FBOBound;
                 var previousBound = Renderer.ShaderBound;

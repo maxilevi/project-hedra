@@ -198,8 +198,6 @@ namespace Hedra.Engine.Management
             DrawCalls = drawedObjects + UIRenderer.DrawCount + worldCalls;
         }
 
-        private static readonly bool ExperimentFlush = Environment.GetEnvironmentVariable("HEDRA_EXP_FLUSH") == "1";
-
         public static void Draw()
         {
             VertsCount = 0;
@@ -210,13 +208,11 @@ namespace Hedra.Engine.Management
                 SetupDrawing();
                 MainBuffer.CaptureData();
                 BulkDraw();
-                if (ExperimentFlush) Renderer.Flush();
                 MainBuffer.UnCaptureData();
                 _refreshBuffer = false;
             }
 
             if (!Skipped("post")) MainBuffer.Draw();
-            if (ExperimentFlush) Renderer.Flush();
 
             FrameGpuProfiler.Mark("ui");
             if (!Skipped("ui")) UIRenderer.Draw();

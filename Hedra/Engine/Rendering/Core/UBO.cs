@@ -14,8 +14,6 @@ namespace Hedra.Engine.Rendering.Core
     {
         private readonly int _bindingPoint;
         private readonly int _size;
-        private readonly int _allocatedSize;
-        private static readonly bool Orphan = Environment.GetEnvironmentVariable("HEDRA_EXP_UBO_ORPHAN") == "1";
         private readonly string _uniformName;
         private readonly List<(Shader Shader, ShaderChangeEvent Handler)> _registrations = new();
         private uint _id;
@@ -29,7 +27,7 @@ namespace Hedra.Engine.Rendering.Core
             // std140 rounds a block's size up to a multiple of 16 (vec4). A buffer
             // smaller than GL_UNIFORM_BLOCK_DATA_SIZE is undefined behaviour, so
             // allocate the padded size while uploading only the struct's bytes.
-            var allocatedSize = _allocatedSize = (_size + 15) & ~15;
+            var allocatedSize = (_size + 15) & ~15;
             Renderer.GenBuffers(1, out _id);
             Renderer.BindBuffer(BufferTarget.UniformBuffer, Id);
             Renderer.BufferData(BufferTarget.UniformBuffer, (IntPtr)allocatedSize, IntPtr.Zero, BufferUsageHint.DynamicDraw);
@@ -57,7 +55,6 @@ namespace Hedra.Engine.Rendering.Core
         {
             if (EqualityComparer<T>.Default.Equals(Data, _lastValue)) return;
             Renderer.BindBuffer(BufferTarget.UniformBuffer, Id);
-            if (Orphan) Renderer.BufferData(BufferTarget.UniformBuffer, (IntPtr)_allocatedSize, IntPtr.Zero, BufferUsageHint.DynamicDraw);
             Renderer.BufferSubData(BufferTarget.UniformBuffer, IntPtr.Zero, (IntPtr)_size, ref Data);
             Renderer.BindBuffer(BufferTarget.UniformBuffer, 0);
             _lastValue = Data;

@@ -60,10 +60,8 @@ namespace Hedra.Game
         public static int Width { get; set; }
         public static int Height { get; set; }
         // Width/Height define the UI design canvas. Rendering follows the actual pixel surface.
-        private static readonly float ExperimentScale = float.TryParse(Environment.GetEnvironmentVariable("HEDRA_EXP_RENDER_SCALE"),
-            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale) ? scale : 1f;
-        private static float RenderScale => ExperimentScale * (DeviceWidth > 0 && DeviceHeight > 0 && Width > 0 && Height > 0
-            ? Math.Min(1f, Math.Min(Width / (float)DeviceWidth, Height / (float)DeviceHeight)) : 1f);
+        private static float RenderScale => DeviceWidth > 0 && DeviceHeight > 0 && Width > 0 && Height > 0
+            ? Math.Min(1f, Math.Min(Width / (float)DeviceWidth, Height / (float)DeviceHeight)) : 1f;
         public static int RenderWidth => DeviceWidth > 0 ? Math.Max(1, (int)(DeviceWidth * RenderScale)) : Width;
         public static int RenderHeight => DeviceHeight > 0 ? Math.Max(1, (int)(DeviceHeight * RenderScale)) : Height;
         public static float ScreenRatio { get; set; }

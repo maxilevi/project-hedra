@@ -357,11 +357,6 @@ namespace Hedra.Engine.Rendering.Core
             EnsureNoErrors();
         }
 
-        public void Flush()
-        {
-            _gl.Flush();
-        }
-
         public void DepthFunc(Hedra.Engine.Windowing.DepthFunction Func)
         {
             _gl.DepthFunc((Silk.NET.OpenGL.DepthFunction)Func);
