@@ -27,6 +27,8 @@ namespace Hedra.Engine.Generation
         private static readonly List<Vector2> Targets = new();
         private static Vector3 _position;
         private static double _lastReport;
+        private static double _lastTimeline;
+        private static readonly bool Timeline = Environment.GetEnvironmentVariable("HEDRA_GEN_TIMELINE") == "1";
         private static bool _started;
         private static bool _finished;
         private static bool _spawnReported;
@@ -94,6 +96,12 @@ namespace Hedra.Engine.Generation
                     _spawnReported = true;
                     Log.WriteLine($"GEN_SPAWN elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} chunks=9");
                 }
+            }
+
+            if (Timeline && Clock.Elapsed.TotalSeconds - _lastTimeline >= 0.25)
+            {
+                _lastTimeline = Clock.Elapsed.TotalSeconds;
+                Log.WriteLine($"GEN_TIMELINE ms={Clock.Elapsed.TotalMilliseconds:F0} generated={generated} uploaded={ready} blocks_queued={World.Builder.BlockQueueCount} meshes_queued={World.Builder.MeshQueueCount} structures_queued={World.Builder.StructureQueueCount} uploads_queued={DistributedExecuter.Pending} cpu_ms={ProcessCpuTime().TotalMilliseconds:F0}");
             }
 
             if (Clock.Elapsed.TotalSeconds - _lastReport >= 5)

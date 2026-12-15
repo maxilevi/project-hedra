@@ -256,11 +256,13 @@ namespace Hedra.Engine.StructureSystem
             try
             {
                 CheckLandforms(key, ChunkOffset);
-                Body();
+                using (GenerationMetrics.Measure("landform_body"))
+                    Body();
             }
             finally
             {
-                ReleaseLandforms(key);
+                using (GenerationMetrics.Measure("landform_release"))
+                    ReleaseLandforms(key);
             }
         }
 
@@ -290,9 +292,14 @@ namespace Hedra.Engine.StructureSystem
                     checker.CompletePosition(Offset);
                 }
             }
-            foreach (var Offset in checker.RegisterRange(Key, ChunkOffset, Math.Min(-2, -radius), Math.Max(2, radius)))
+            List<Vector2> claimed;
+            using (GenerationMetrics.Measure("landform_register"))
+                claimed = checker.RegisterRange(Key, ChunkOffset, Math.Min(-2, -radius), Math.Max(2, radius));
+            using (GenerationMetrics.Measure("landform_process"))
+            foreach (var Offset in claimed)
                 if (checker.TryBegin(Offset)) Process(Offset);
-            checker.WaitForRange(Key, Process);
+            using (GenerationMetrics.Measure("landform_wait"))
+                checker.WaitForRange(Key, Process);
         }
 
         private void SampleLandform(Vector2 Offset, RandomDistribution Rng)

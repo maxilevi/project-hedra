@@ -59,19 +59,24 @@ namespace Hedra.BiomeSystem
 
         public float GetAccurateMaxHeight(float X, float Z)
         {
+            using var total = Hedra.Engine.Generation.GenerationMetrics.Measure("accurate_height_total");
+            var wait = Hedra.Engine.Generation.GenerationMetrics.Measure("accurate_height_lock_wait");
             lock (_tempMapLock)
             {
+                wait.Dispose();
                 _noise.Seed = World.Seed;
                 /* Clear buffers */
                 _tempHeightMap[0][0] = 0;
                 for (var i = 0; i < Chunk.Height; ++i) _tempDensityMap[0][i][0] = 0;
 
+                using (Hedra.Engine.Generation.GenerationMetrics.Measure("accurate_height_density"))
                 _design.BuildDensityMap(_noise, _tempDensityMap, null, 1, Chunk.Height, Chunk.BlockSize,
                     Chunk.BlockSize, new Vector3(X, 0, Z));
                 _design.BuildHeightMap(_noise, _tempHeightMap, null, 1, Chunk.BlockSize, new Vector2(X, Z));
 
                 var chunkOffset = World.ToChunkSpace(new Vector2(X, Z));
                 var landformAddon = 0f;
+                using (Hedra.Engine.Generation.GenerationMetrics.Measure("accurate_height_landforms"))
                 World.StructureHandler.WithLandforms(chunkOffset, () =>
                     landformAddon = LandscapeGenerator.HandleLandforms(new Vector2(X, Z), World.WorldBuilding.Landforms));
                 

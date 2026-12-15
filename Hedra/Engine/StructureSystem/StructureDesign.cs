@@ -78,9 +78,21 @@ namespace Hedra.Engine.StructureSystem
              * for a full build serialized every generation worker behind one structure. Built stays false until the
              * build finishes, which already keeps the structure from being removed early. */
             var handler = World.StructureHandler;
-            if (DeferGeometry && AllowDeferredGeometry)
-                World.Builder.ProcessStructure(() => { if (!placed.Disposed) handler.Build(placed); },
-                    placed.Position.Xz(), Math.Max(PlateauRadius, SearchRadius));
+            if (DeferGeometry)
+            {
+                /* Setup registers all plateaus and groundwork, so terrain never depends on the build; it only
+                 * attaches models and instances, which chunk meshing waits for within this footprint. Designs
+                 * that do not allow parallel builds still build one at a time, just off the discovery path that
+                 * every chunk in search range waits on. */
+                var footprint = Math.Max(Math.Max(PlateauRadius, SearchRadius), placed.Mountain?.Radius * 1.5f ?? 0);
+                var parallel = AllowDeferredGeometry;
+                World.Builder.ProcessStructure(() =>
+                {
+                    if (placed.Disposed) return;
+                    if (parallel) handler.Build(placed);
+                    else lock (ImmediateBuildLock) handler.Build(placed);
+                }, placed.Position.Xz(), footprint);
+            }
             else
                 lock (ImmediateBuildLock)
                     handler.Build(placed);
