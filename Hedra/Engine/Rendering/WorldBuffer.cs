@@ -147,6 +147,18 @@ namespace Hedra.Engine.Rendering
             return Add(Offset, Data);
         }
 
+        /* Whether drawing ToDraw would issue any command. */
+        public bool AnyDrawable(Dictionary<Vector2, Chunk> ToDraw)
+        {
+            lock (_lock)
+            {
+                if (_chunkDict.Count == 0) return false;
+                foreach (var key in ToDraw.Keys)
+                    if (_chunkDict.TryGetValue(key, out var command) && command.DrawCount != 0) return true;
+                return false;
+            }
+        }
+
         public bool Has(Vector2 Offset)
         {
             lock (_lock)

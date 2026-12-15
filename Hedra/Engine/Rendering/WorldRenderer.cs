@@ -128,6 +128,14 @@ namespace Hedra.Engine.Rendering
             Culling.Frustum.SetMatrices(ShadowRenderer.DepthProj, ShadowRenderer.DepthView);
         }
 
+        public static void ResetWaterCommands() => WaterCommandsDrawn = 0;
+
+        /* Whether a water draw this frame would draw anything. */
+        public static bool HasWaterToDraw(Dictionary<Vector2, Chunk> ToDraw)
+        {
+            return ToDraw.Count != 0 && !GameSettings.HideWorld && WaterBuffer.AnyDrawable(ToDraw);
+        }
+
         public static void Render(Dictionary<Vector2, Chunk> ToDraw, Dictionary<Vector2, Chunk> ToDrawShadow,
             WorldRenderType Type)
         {

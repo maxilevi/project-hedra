@@ -46,6 +46,13 @@ namespace Hedra.Engine.Rendering
         public static long IndicesDrawn, ShadowIndicesDrawn, CommandsDrawn;
 
         /// <returns>The number of draw commands issued.</returns>
+        public bool AnyDrawable(Dictionary<Vector2, Chunk> ToDraw)
+        {
+            for (var i = 0; i < _buffers.Length; i++)
+                if (_buffers[i].AnyDrawable(ToDraw)) return true;
+            return false;
+        }
+
         public int Draw(Dictionary<Vector2, Chunk> ToDraw)
         {
             var commands = 0;

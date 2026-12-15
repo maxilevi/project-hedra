@@ -275,7 +275,9 @@ namespace Hedra.Engine.Rendering.Effects
             // this frame's completed effect rather than the previous final FBO.
             if (GameSettings.Bloom && deferBloom) Bloom.Pass(FinalFbo, AdditiveFbo);
 
-            if (GameSettings.UseSSR)
+            // Rebinding the G-buffer loads and stores every attachment; skip it without water.
+            WorldRenderer.ResetWaterCommands();
+            if (GameSettings.UseSSR && WorldRenderer.HasWaterToDraw(World.DrawingChunks))
             {
                 FrameGpuProfiler.Mark("water-geometry");
                 Ssao.FirstPass.Bind(false);
