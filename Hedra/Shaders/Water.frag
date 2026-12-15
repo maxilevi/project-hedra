@@ -40,7 +40,7 @@ const float shineDamper = 10.0;
 // (not [-1, 1]); GL's default depth range then maps NDC z to window z * 2 - 1.
 float toLinearDepth(float zDepth) {
     const float near = 2.0;
-    const float far = 2048.0;
+    const float far = 8192.0;
     float ndcZ = 2.0 * zDepth - 1.0;
     return near * far / (far - ndcZ * (far - near));
 }

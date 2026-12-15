@@ -32,8 +32,11 @@ namespace Hedra.Engine.Rendering
         private Dictionary<Vector2, OrderedCommand> _commandOrder;
         private OrderedCommand[] _visibleCommands = Array.Empty<OrderedCommand>();
 
+        public PoolSize Size { get; }
+
         public WorldBuffer(PoolSize Size)
         {
+            this.Size = Size;
             const int megabyte = 1048576;
             var realPoolSize = (int)Size / 100f * 3f;
             Indices = new GeometryPool<uint>((int)(megabyte * 1.25f * realPoolSize), sizeof(uint),

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Hedra.Engine.Generation.ChunkSystem;
+using Hedra.Engine.IO;
 using Hedra.Engine.Rendering.Core;
 using Hedra.Engine.Windowing;
 using SixLabors.ImageSharp;
@@ -13,19 +14,33 @@ namespace Hedra.Engine.Rendering
 {
     public class BufferBalancer
     {
-        private readonly WorldBuffer[] _buffers;
+        /* Past this fill level a new buffer is added instead of risking an out of memory crash; larger view
+         * distances need more geometry than the initial buffers hold (64 fills the terrain buffers). */
+        private const float GrowThreshold = 0.8f;
+        private readonly PoolSize _growSize;
+        private IComparer<KeyValuePair<Vector2, ChunkRenderCommand>> _comparer;
+        private WorldBuffer[] _buffers;
 
         public BufferBalancer(params WorldBuffer[] Buffers)
         {
             _buffers = Buffers;
+            _growSize = Buffers.Length > 0 ? Buffers[0].Size : PoolSize.Normal;
         }
 
         public IComparer<KeyValuePair<Vector2, ChunkRenderCommand>> Comparer
         {
-            set => Each(B => B.Comparer = value);
+            set
+            {
+                _comparer = value;
+                Each(B => B.Comparer = value);
+            }
         }
 
         public long TotalMemory => _buffers.Sum(B => (long) B.TotalMemory);
+
+        /* Fraction of each buffer's geometry memory in use, for diagnostics. */
+        public string Usage => string.Join(",", _buffers.Select(B =>
+            $"{100f * (1f - B.AvailableMemory / (float)B.TotalMemory):F0}%"));
 
         public bool Remove(Vector2 Offset)
         {
@@ -39,7 +54,22 @@ namespace Hedra.Engine.Rendering
             for (var i = 0; i < _buffers.Length; ++i)
                 if (_buffers[i].Has(Offset))
                     return _buffers[i].Update(Offset, Data);
-            return _buffers.OrderBy(B => 1f - B.AvailableMemory / (float)B.TotalMemory).First().Update(Offset, Data);
+            var target = _buffers.OrderBy(Fill).First();
+            if (Fill(target) > GrowThreshold) target = Grow();
+            return target.Update(Offset, Data);
+        }
+
+        private static float Fill(WorldBuffer Buffer) => 1f - Buffer.AvailableMemory / (float)Buffer.TotalMemory;
+
+        private WorldBuffer Grow()
+        {
+            var buffer = new WorldBuffer(_growSize) { Comparer = _comparer };
+            var buffers = new WorldBuffer[_buffers.Length + 1];
+            Array.Copy(_buffers, buffers, _buffers.Length);
+            buffers[^1] = buffer;
+            _buffers = buffers;
+            Log.WriteLine($"Added a world geometry buffer ({_buffers.Length} in use)");
+            return buffer;
         }
 
         public void Draw(Dictionary<Vector2, Chunk> ToDraw)

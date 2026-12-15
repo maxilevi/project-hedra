@@ -10,7 +10,9 @@ namespace Hedra.Engine.Rendering.Frustum
     public static class Culling
     {
         private const float ZNear = 2.0f;
-        private const float ZFar = 2048.0f;
+        /* Must cover the farthest loaded chunk: a loading radius of 64 reaches 32 chunks (4096 units) from the
+         * player, more along a diagonal. Depth precision depends almost entirely on ZNear, not ZFar. */
+        public const float ZFar = 8192.0f;
         public static Matrix4x4 ProjectionMatrix;
         public static Matrix4x4 ModelViewMatrix = Matrix4x4.Identity;
 

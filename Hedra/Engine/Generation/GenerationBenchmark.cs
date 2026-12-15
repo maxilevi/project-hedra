@@ -59,6 +59,10 @@ namespace Hedra.Engine.Generation
                 Clock.Start();
                 _cpuStart = ProcessCpuTime();
                 _busyStart = Interlocked.Read(ref Worker.BusyTicks);
+                /* HEDRA_GENERATION_RADIUS overrides the view distance for this run without touching settings. */
+                if (int.TryParse(Environment.GetEnvironmentVariable("HEDRA_GENERATION_RADIUS"), out var radiusOverride))
+                    GameSettings.ChunkLoaderRadius = Math.Clamp(radiusOverride, GeneralSettings.MinLoadingRadius,
+                        GeneralSettings.MaxLoadingRadius);
                 GameManager.LoadCharacter(DataManager.LoadPlayer(CharacterPath));
                 _position = LocalPlayer.Instance.Position;
                 var center = World.ToChunkSpace(_position);
@@ -118,6 +122,7 @@ namespace Hedra.Engine.Generation
             {
                 _finished = true;
                 Clock.Stop();
+                Log.WriteLine($"GEN_BUFFERS static={Rendering.WorldRenderer.StaticBuffer.Usage} instance={Rendering.WorldRenderer.InstanceBuffer.Usage} water={Rendering.WorldRenderer.WaterBuffer.Usage}");
                 Log.WriteLine($"GEN_RESULT status={(ready == Targets.Count && structuresReady ? "complete" : "timeout")} elapsed_ms={Clock.Elapsed.TotalMilliseconds:F2} seed={World.Seed} uploaded={ready} targets={Targets.Count} structures_ready={structuresReady} cpu_ms={(ProcessCpuTime() - _cpuStart).TotalMilliseconds:F0} worker_busy_ms={(Interlocked.Read(ref Worker.BusyTicks) - _busyStart) * 1000.0 / Stopwatch.Frequency:F0}");
                 GenerationMetrics.Report();
                 LogMemory("GEN_MEMORY_RESULT");
