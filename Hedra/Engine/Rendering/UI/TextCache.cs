@@ -41,8 +41,21 @@ namespace Hedra.Engine.Rendering.UI
             }
         }
 
+        /* Measurements of a cached text texture, so callers can skip rasterizing text that is already cached. */
+        public static bool TryGetMeasurements(string Text, Font TextFont, Color TextColor, TextOptions Options,
+            out System.Numerics.Vector2 Measurements)
+        {
+            lock (Lock)
+            {
+                var cache = GetCache(Text, TextFont, TextColor, Options);
+                Measurements = cache?.Measurements ?? default;
+                return cache != null;
+            }
+        }
+
+        /* CreateBitmap is only called when the text is not cached yet; its bitmap is disposed here. */
         public static uint UseOrCreate(string Text, Font TextFont, Color TextColor, TextOptions Options,
-            BitmapObject Bitmap, StackTrace _t)
+            Func<BitmapObject> CreateBitmap, System.Numerics.Vector2 Measurements, StackTrace _t)
         {
             // Lookup and insertion must be one step: two callers racing on the same
             // text would otherwise both miss and the second Add would throw.
@@ -55,7 +68,16 @@ namespace Hedra.Engine.Rendering.UI
                     return cache.Id;
                 }
 
-                var id = Graphics2D.LoadTexture(Bitmap, UseCache: false);
+                var bitmap = CreateBitmap();
+                uint id;
+                try
+                {
+                    id = Graphics2D.LoadTexture(bitmap, UseCache: false);
+                }
+                finally
+                {
+                    bitmap.Bitmap.Dispose();
+                }
                 if (Program.IsDummy) return id;
                 Cache.Add(new CacheOptions
                 {
@@ -67,6 +89,7 @@ namespace Hedra.Engine.Rendering.UI
                     StrokeColor = Options?.StrokeColor ?? Color.Black,
                     Id = id,
                     Uses = 1,
+                    Measurements = Measurements,
                     _stack = _t
                 });
                 return id;
@@ -109,6 +132,7 @@ namespace Hedra.Engine.Rendering.UI
             public Color StrokeColor { get; set; }
             public uint Id { get; set; }
             public uint Uses { get; set; }
+            public System.Numerics.Vector2 Measurements { get; set; }
 
             public bool Matches(string Text, Font Font, Color Color, TextOptions Options)
             {

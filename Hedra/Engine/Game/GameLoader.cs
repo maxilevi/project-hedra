@@ -127,11 +127,16 @@ namespace Hedra.Engine.Game
                     var file = name == "hedracore" ? "libhedracore.dylib"
                         : name == "libbulletc" ? "libbulletc.dylib" : null;
                     if (file == null) return IntPtr.Zero;
-                    if (handles.TryGetValue(file, out var cached)) return cached;
-                    var handle = NativeLibrary.Load(System.IO.Path.Combine(nativePath, file));
-                    handles.Add(file, handle);
-                    _nativeLibs.Add(handle);
-                    return handle;
+                    /* The runtime calls this from whichever thread first reaches a native call, possibly
+                     * several at once (startup loads assets in parallel). */
+                    lock (handles)
+                    {
+                        if (handles.TryGetValue(file, out var cached)) return cached;
+                        var handle = NativeLibrary.Load(System.IO.Path.Combine(nativePath, file));
+                        handles.Add(file, handle);
+                        _nativeLibs.Add(handle);
+                        return handle;
+                    }
                 }
                 NativeLibrary.SetDllImportResolver(typeof(GameLoader).Assembly, Resolve);
                 NativeLibrary.SetDllImportResolver(typeof(BulletSharp.CollisionShape).Assembly, Resolve);

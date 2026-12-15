@@ -35,13 +35,19 @@ namespace Hedra.Engine.CacheSystem
             CachedExtradata = new Dictionary<object, List<float>>();
             CachedColors = new Dictionary<object, List<Vector4>>();
             var foundTypes = new HashSet<CacheItem>();
-            var typeList = Assembly.GetExecutingAssembly().GetLoadableTypes(GetType().Namespace).ToArray();
-            foreach (var type in typeList)
+            var typeList = Assembly.GetExecutingAssembly().GetLoadableTypes(GetType().Namespace)
+                .Where(T => T.IsSubclassOf(typeof(CacheType)) && Attribute.GetCustomAttribute(T, typeof(CacheIgnore)) == null)
+                .ToArray();
+            /* Each cache only parses its own model files and the asset provider is thread-safe, so build them
+             * in parallel (most of startup was spent here); register them in the original order. */
+            var built = new CacheType[typeList.Length];
+            /* One item at a time: the heavy caches (caves, fortress) are adjacent in type order, and range
+             * partitioning would put them on the same thread. */
+            var indices = System.Collections.Concurrent.Partitioner.Create(Enumerable.Range(0, typeList.Length),
+                System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering);
+            System.Threading.Tasks.Parallel.ForEach(indices, I => built[I] = (CacheType)Activator.CreateInstance(typeList[I]));
+            foreach (var cache in built)
             {
-                if (!type.IsSubclassOf(typeof(CacheType)) ||
-                    Attribute.GetCustomAttribute(type, typeof(CacheIgnore)) != null) continue;
-
-                var cache = (CacheType)Activator.CreateInstance(type);
                 foundTypes.Add(cache.Type);
                 Log.WriteLine($"Loading {cache.GetType().Name} into cache as {cache.Type.ToString()}...",
                     LogType.System);

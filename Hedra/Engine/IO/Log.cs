@@ -19,6 +19,9 @@ namespace Hedra.Engine.IO
     /// </summary>
     public static class Log
     {
+        /* HEDRA_LOG_MS=1 adds milliseconds to log timestamps (startup profiling). */
+        private static readonly bool PreciseTimestamps = Environment.GetEnvironmentVariable("HEDRA_LOG_MS") == "1";
+
         private static readonly string LogsPath;
         private static readonly object _lock;
         private static StreamWriter _writer;
@@ -44,7 +47,7 @@ namespace Hedra.Engine.IO
         public static void Write(object Text)
         {
             var newText =
-                $"[{DateTime.Now:HH:mm:ss}] {Text}";
+                (PreciseTimestamps ? $"[{DateTime.Now:HH:mm:ss.fff}] {Text}" : $"[{DateTime.Now:HH:mm:ss}] {Text}");
             WriteToFile(newText);
             //Console.Write(newText);
         }

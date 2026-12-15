@@ -145,7 +145,9 @@ namespace Hedra.Rendering.UI
             out Vector2 Measurements)
         {
             const float crispModifier = 1.5f;
-            var textBitmap = Provider.BuildText(Text, FontCache.Get(Font, Font.Size * crispModifier), Color, Options);
+            SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32> textBitmap;
+            using (Hedra.Engine.Generation.GenerationMetrics.Measure("text_raster"))
+                textBitmap = Provider.BuildText(Text, FontCache.Get(Font, Font.Size * crispModifier), Color, Options);
             Measurements =
                 new Vector2((float)(textBitmap.Width * (1.0 / crispModifier)),
                     (float)(textBitmap.Height * (1.0 / crispModifier)));
@@ -170,7 +172,12 @@ namespace Hedra.Rendering.UI
         public void UpdateText()
         {
             if (_disposed) return;
-            var obj = BuildBitmap(Text, TextColor, TextFont, BuildTextOptions(), out var measurements);
+            /* Identical text (same font, colour and stroke) is rasterized once: when it is already cached only
+             * its size is needed here. Most UI text repeats, and rasterizing it dominated startup. */
+            BitmapObject obj = null;
+            if (Text == string.Empty ||
+                !TextCache.TryGetMeasurements(Text, TextFont, TextColor, BuildTextOptions(), out var measurements))
+                obj = BuildBitmap(Text, TextColor, TextFont, BuildTextOptions(), out measurements);
             var previousState = UIText?.Enabled ?? false;
             if (UIText != null)
             {
@@ -194,16 +201,33 @@ namespace Hedra.Rendering.UI
                 var font = TextFont;
                 var color = TextColor;
                 var options = BuildTextOptions();
+                var size = measurements;
+#if DEBUG
                 var t = new StackTrace();
+#else
+                StackTrace t = null;
+#endif
 
                 void UpdateTexture()
                 {
                     // This may run later on the render thread. Only fill the texture it
                     // was built for; if that texture was replaced or the text disposed in
                     // the meantime, taking a cache reference would leak it.
+                    var bitmap = obj;
+                    obj = null;
                     if (!_disposed && ReferenceEquals(UIText, texture))
-                        texture.TextureId = TextCache.UseOrCreate(text, font, color, options, obj, t);
-                    obj.Bitmap.Dispose();
+                    {
+                        // UseOrCreate disposes the bitmap it asks for. If the cached copy went away in the
+                        // meantime, the text is rasterized now.
+                        var consumed = false;
+                        texture.TextureId = TextCache.UseOrCreate(text, font, color, options, () =>
+                        {
+                            consumed = true;
+                            return bitmap ?? BuildBitmap(text, color, font, options, out _);
+                        }, size, t);
+                        if (consumed) bitmap = null;
+                    }
+                    bitmap?.Bitmap.Dispose();
                 }
 
                 if (Thread.CurrentThread.ManagedThreadId != Engine.Loader.Hedra.RenderingThreadId)

@@ -53,6 +53,7 @@ namespace Hedra.Engine.Generation
             if (!_started)
             {
                 _started = true;
+                GenerationMetrics.Report(Line => Log.WriteLine($"STARTUP {Line}"));
                 GenerationMetrics.Reset();
                 LogMemory("GEN_MEMORY_START");
                 Clock.Start();
