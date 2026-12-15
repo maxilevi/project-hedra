@@ -32,8 +32,9 @@ namespace Hedra.Engine
         public static string SaveScreenshot(string Path)
         {
             Steam.Instance.CallIf(S => S.Screenshots.Trigger());
-            var w = (int)GameSettings.SurfaceWidth;
-            var h = (int)GameSettings.SurfaceHeight;
+            /* The default framebuffer is in pixels; on a Retina display the logical surface size is half of it. */
+            var w = GameSettings.DeviceWidth;
+            var h = GameSettings.DeviceHeight;
             var size = w * h * 4;
             var pixels = new byte[size];
             Renderer.ReadPixels(0, 0, w, h, PixelFormat.Rgba, PixelType.Byte, pixels);

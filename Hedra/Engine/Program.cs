@@ -182,7 +182,16 @@ namespace Hedra.Engine
             var windowHeight = GameSettings.WindowHeight > 0
                 ? Math.Min(GameSettings.WindowHeight, Math.Max(1, maxMonitor.Bounds.Size.Y - 100))
                 : Math.Min((int)currentSize.Y, (int)(maxMonitor.Bounds.Size.Y * .8f));
+            /* The interface is laid out on a Width x Height canvas and scaled uniformly to the window, so a window
+             * of another shape leaves part of it empty (a tall window got a short band of UI with the hotbar in the
+             * middle). Keep the window, including a saved size, at the canvas aspect ratio. */
+            var canvasAspect = GameSettings.Width / (float)GameSettings.Height;
+            if (windowWidth / (float)windowHeight > canvasAspect)
+                windowWidth = Math.Max(1, (int)Math.Round(windowHeight * canvasAspect));
+            else
+                windowHeight = Math.Max(1, (int)Math.Round(windowWidth / canvasAspect));
             GameWindow = new Loader.Hedra(windowWidth, windowHeight, maxMonitor, 3, 3, profile, flags);
+            LockAspectRatio(GameSettings.Width, GameSettings.Height);
             GameSettings.DeviceWidth = GameWindow.Window.FramebufferSize.X;
             GameSettings.DeviceHeight = GameWindow.Window.FramebufferSize.Y;
             GameSettings.SurfaceWidth = GameWindow.Width;
@@ -204,6 +213,12 @@ namespace Hedra.Engine
             if (!IsDummy || IsDummy && IsServer) GameWindow.Run();
 
             DisposeLibraries();
+        }
+
+        private static unsafe void LockAspectRatio(int Width, int Height)
+        {
+            if (GameWindow.Window.Handle == IntPtr.Zero || Width <= 0 || Height <= 0) return;
+            GlfwProvider.GLFW.Value.SetWindowAspectRatio((WindowHandle*)GameWindow.Window.Handle, Width, Height);
         }
 
         private static void EnableDummyMode()
