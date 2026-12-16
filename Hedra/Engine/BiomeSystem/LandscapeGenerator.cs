@@ -568,11 +568,14 @@ namespace Hedra.Engine.BiomeSystem
                 Chunk.BlockSize * noise3DScaleHeight,
                 new Vector3(Parent.OffsetX - Chunk.BlockSize * noise3DScaleWidth, 0,
                     Parent.OffsetZ - Chunk.BlockSize * noise3DScaleWidth),
-                out var densityMap
+                out var densityMap,
+                DiscardedTopLayers: TrimmedTopLayers
             );
             TrimTop(densityMap, noiseValuesMapWidth, noiseValuesMapHeight);
             return densityMap;
         }
+
+        private const int TrimmedTopLayers = 3;
 
         private static void TrimTop(float[][][] Density, int width, int height)
         {

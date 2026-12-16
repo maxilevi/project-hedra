@@ -275,6 +275,80 @@ namespace Hedra.Engine.Rendering
         }
 
 
+        /// <summary>
+        ///     Polygonise followed by Build, writing straight into the output lists. Produces the same vertices,
+        ///     indices, normals and colors in the same order.
+        /// </summary>
+        public static unsafe void PolygoniseAndBuild(ref GridCell Cell, NativeVertexData Data, Vector4 Color,
+            bool IsWater, bool IsRiverConstant)
+        {
+            var cubeIndex = ClassifyCell(ref Cell);
+            var edges = EdgeTable[cubeIndex];
+            if (edges == 0) return;
+            var vertices = stackalloc Vector3[12];
+            var positions = Cell.P;
+            var densities = Cell.Density;
+            for (var edgeMask = edges; edgeMask != 0; edgeMask &= edgeMask - 1)
+            {
+                var edge = BitOperations.TrailingZeroCount(edgeMask);
+                var a = CornerIndexA[edge];
+                var b = CornerIndexB[edge];
+                vertices[edge] = VertexInterp(positions[a], positions[b], densities[a], densities[b]);
+            }
+
+            var triangles = PackedTriTable[cubeIndex];
+            var count = TriangleCounts[cubeIndex];
+            var kept = (1 << count) - 1;
+            if (IsWater)
+            {
+                var row = triangles;
+                for (var i = 0; i < count; i++, row >>= 12)
+                    if (ShouldClip(vertices[(int)(row & 15)], vertices[(int)((row >> 4) & 15)],
+                            vertices[(int)((row >> 8) & 15)], IsRiverConstant))
+                    {
+                        kept &= ~(1 << i);
+                    }
+                if (kept == 0) return;
+            }
+
+            var emitted = BitOperations.PopCount((uint)kept);
+            var vertexBase = (uint)Data.Vertices.Count;
+            var indexStart = Data.Indices.Extend(emitted * 3);
+            var vertexStart = Data.Vertices.Extend(emitted * 3);
+            var normalStart = Data.Normals.Extend(emitted * 3);
+            var colorStart = Data.Colors.Extend(emitted * 3);
+            // Resolve pointers after all growth: a resizable arena may move on any Extend.
+            var indexOut = (uint*)Data.Indices.Pointer + indexStart;
+            var positionOut = (Vector3*)Data.Vertices.Pointer + vertexStart;
+            var normalOut = (Vector3*)Data.Normals.Pointer + normalStart;
+            var colorOut = (Vector4*)Data.Colors.Pointer + colorStart;
+            for (var i = 0; i < count; i++, triangles >>= 12)
+            {
+                if ((kept & (1 << i)) == 0) continue;
+                var v0 = vertices[(int)(triangles & 15)];
+                var v1 = vertices[(int)((triangles >> 4) & 15)];
+                var v2 = vertices[(int)((triangles >> 8) & 15)];
+                indexOut[0] = vertexBase;
+                indexOut[1] = vertexBase + 1;
+                indexOut[2] = vertexBase + 2;
+                positionOut[0] = v0;
+                positionOut[1] = v1;
+                positionOut[2] = v2;
+                var normal = Vector3.Cross(v1 - v0, v2 - v0).Normalized();
+                normalOut[0] = normal;
+                normalOut[1] = normal;
+                normalOut[2] = normal;
+                colorOut[0] = Color;
+                colorOut[1] = Color;
+                colorOut[2] = Color;
+                vertexBase += 3;
+                indexOut += 3;
+                positionOut += 3;
+                normalOut += 3;
+                colorOut += 3;
+            }
+        }
+
         internal static void PolygoniseCollision(ref GridCell Cell, Vector3[] VertexBuffer,
             NativeVertexData Data, Vector4 Color, CollisionTriangleBatch Batch)
         {
@@ -980,6 +1054,21 @@ namespace Hedra.Engine.Rendering
         };
 
         private static readonly ulong[] PackedTriTable = PackTriTable();
+
+        // Declared after TriTable: static initializers run in textual order.
+        private static readonly byte[] TriangleCounts = CountTriangles();
+
+        private static byte[] CountTriangles()
+        {
+            var counts = new byte[256];
+            for (var row = 0; row < counts.Length; row++)
+            {
+                var length = 0;
+                while (length < 16 && TriTable[row, length] != -1) length++;
+                counts[row] = (byte)(length / 3);
+            }
+            return counts;
+        }
 
         private static ulong[] PackTriTable()
         {

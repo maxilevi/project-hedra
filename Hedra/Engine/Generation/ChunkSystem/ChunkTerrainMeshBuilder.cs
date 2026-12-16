@@ -395,9 +395,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 MarchingCubes.PolygoniseIndexedForRendering(ref Cell, VertexBuffer, BlockData, Color, IsWater, IsRiverConstant, VertexMap, IndexedBuffer);
                 return;
             }
-            MarchingCubes.Polygonise(ref Cell, ref VertexBuffer, ref TriangleBuffer, out var triangleCount);
-            MarchingCubes.Build(ref BlockData, ref Color, ref TriangleBuffer, ref triangleCount, ref IsWater,
-                ref IsRiverConstant);
+            MarchingCubes.PolygoniseAndBuild(ref Cell, BlockData, Color, IsWater, IsRiverConstant);
         }
 
         private Vector4 GetCellColor(ChunkTerrainMeshBuilderHelper Helper, ref GridCell Cell, ref bool ProcessColors,
@@ -406,10 +404,19 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var color = Vector4.Zero;
             if (ProcessColors)
             {
+                if (_useOptimizedTraversal)
+                {
+                    /* Region colors depend only on the column; resolving one costs five Voronoi lookups and, near
+                     * region borders, an interpolated RegionColor allocation. */
+                    color = !isWaterCell
+                        ? Helper.GetColor(ref Cell, Helper.GetColumnRegionColor(Cache, X, Z, false, Cell.P[0], OffsetX, OffsetZ), X, Y, Z)
+                        : Helper.GetColumnRegionColor(Cache, X, Z, true, Cell.P[0], OffsetX, OffsetZ).WaterColor;
+                    return color;
+                }
                 var regionPosition = new Vector3(Cell.P[0].X + OffsetX, 0, Cell.P[0].Z + OffsetZ);
                 var region = Cache.GetAverageRegionColor(regionPosition);
                 color = !isWaterCell
-                    ? (_useOptimizedTraversal ? Helper.GetColor(ref Cell, region, X, Y, Z) : Helper.GetColor(ref Cell, region))
+                    ? Helper.GetColor(ref Cell, region)
                     : Cache.GetAverageRegionColor(Cell.P[0]).WaterColor;
             }
 

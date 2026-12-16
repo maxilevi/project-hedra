@@ -34,6 +34,18 @@ namespace Hedra.Framework
             _array[_count++] = Object;
         }
 
+        /// <summary>
+        ///     Appends Count uninitialized elements and returns the index of the first. Growing one list can move
+        ///     the allocator's arena, so resolve Pointer only after every list sharing it has grown.
+        /// </summary>
+        public int Extend(int Count)
+        {
+            EnsureCapacity(checked(_count + Count));
+            var start = _count;
+            _count += Count;
+            return start;
+        }
+
         public unsafe void AddRange(NativeArray<T> Array, int Take)
         {
             if (Take < 0 || Take > Array.Length) throw new ArgumentOutOfRangeException(nameof(Take));

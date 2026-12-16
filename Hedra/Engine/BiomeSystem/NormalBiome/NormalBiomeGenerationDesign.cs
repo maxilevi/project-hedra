@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Hedra.Engine.Generation;
 using Hedra.Engine.Generation.ChunkSystem;
@@ -11,6 +12,43 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
         public override bool HasRivers => true;
         public override bool HasPaths => true;
         public override bool HasDirt => true;
+
+        /// <summary>
+        ///     Build density maps with the fused native kernel when the noise settings allow it. Set
+        ///     HEDRA_MANAGED_DENSITY=1 to always compose the separate sets in managed code.
+        /// </summary>
+        public static bool UseNativeDensity { get; set; } =
+            Environment.GetEnvironmentVariable("HEDRA_MANAGED_DENSITY") != "1";
+
+        [ThreadStatic] private static float[] _densityBuffer;
+
+        public override void BuildDensityMap(FastNoiseSIMD Noise, float[][][] DensityMap, BlockType[][][] TypeMap,
+            int Width, int Height, float HorizontalScale, float VerticalScale, Vector3 Offset, int DiscardedTopLayers = 0)
+        {
+            /* The native kernel computes DoBuildDensityMap's sets in one pass, bitwise identically, skipping work
+             * behind zero column masks. It writes the sum, so it needs the fresh zero map the callers pass. */
+            if (UseNativeDensity && Offset.Y == 0 && TryBuildNativeDensityMap(Noise, DensityMap, Width, Height,
+                    HorizontalScale, VerticalScale, Offset, DiscardedTopLayers))
+                return;
+            base.BuildDensityMap(Noise, DensityMap, TypeMap, Width, Height, HorizontalScale, VerticalScale, Offset,
+                DiscardedTopLayers);
+        }
+
+        private static bool TryBuildNativeDensityMap(FastNoiseSIMD Noise, float[][][] DensityMap, int Width, int Height,
+            float HorizontalScale, float VerticalScale, Vector3 Offset, int DiscardedTopLayers)
+        {
+            var size = Width * Height * Width;
+            var buffer = _densityBuffer;
+            if (buffer == null || buffer.Length < size) _densityBuffer = buffer = new float[size];
+            if (!Noise.TryFillNormalDensitySet(buffer, Offset.X, Offset.Z, Width, Height, HorizontalScale,
+                    VerticalScale, DiscardedTopLayers))
+                return false;
+            var index = 0;
+            for (var x = 0; x < Width; ++x)
+            for (var y = 0; y < Height; ++y, index += Width)
+                Array.Copy(buffer, index, DensityMap[x][y], 0, Width);
+            return true;
+        }
 
         protected override void DoBuildDensityMap(FastNoiseSIMD Noise, float[][][] DensityMap, BlockType[][][] TypeMap,
             int Width, int Height, float HorizontalScale, float VerticalScale, Vector3 Offset)

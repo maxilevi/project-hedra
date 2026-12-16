@@ -85,6 +85,10 @@ namespace Hedra.Engine.Native
         public static extern IntPtr fastnoise_getCellularSet(IntPtr Object, float xOffset, float yOffset, float zOffset,
             int xSize, int ySize, int zSize, float xScale, float yScale, float zScale);
 
+        [DllImport(HedraCoreDLL, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe int fastnoise_fillHedraDensitySet(IntPtr Object, float* NoiseSet, float xOffset,
+            float zOffset, int Width, int Height, float HorizontalScale, float VerticalScale, int SkipTopLayers);
+
         [DllImport(HedraCoreDLL, CharSet = CharSet.Auto, CallingConvention = CallingConvention.Cdecl)]
         public static extern void fastnoise_setFrequency(IntPtr Object, float Frequency);
 

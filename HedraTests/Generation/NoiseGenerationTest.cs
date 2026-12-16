@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Hedra.Engine.Game;
+using Hedra.Engine.BiomeSystem.NormalBiome;
 using Hedra.Engine.Generation;
 using Hedra.Engine.Native;
 using NUnit.Framework;
@@ -50,6 +51,103 @@ namespace HedraTests.Generation
                             $"{Kind} seed={seed} perturb={perturb} size={size} index={i}");
                 }
             }
+        }
+
+        [TestCase(19, 33, 8, 32, 3)]
+        [TestCase(1, 256, 4, 4, 0)]
+        [TestCase(7, 5, 8, 32, 1)]
+        public void NormalDensityMatchesManagedSetsBitForBit(int Width, int Height, float HorizontalScale,
+            float VerticalScale, int DiscardedTopLayers)
+        {
+            GameLoader.LoadArchitectureSpecificFilesIfNecessary(GameLoader.AppPath);
+            var design = new NormalBiomeGenerationDesign();
+            var random = new Random(77);
+            var previous = NormalBiomeGenerationDesign.UseNativeDensity;
+            try
+            {
+                foreach (var seed in new[] { 546068172, 43, -1234567 })
+                foreach (var perturb in new[] { PerturbType.None, PerturbType.Gradient })
+                for (var sample = 0; sample < 60; ++sample)
+                {
+                    var offset = new Vector3(random.Next(-400, 400) * 128 - 8, 0, random.Next(-400, 400) * 128 - 8);
+                    float[][][] Build(bool Native)
+                    {
+                        using var noise = new FastNoiseSIMD(seed);
+                        if (perturb != PerturbType.None)
+                        {
+                            noise.PerturbType = perturb;
+                            noise.PerturbAmp = .0075f;
+                            noise.PerturbFrequency = 32;
+                        }
+                        NormalBiomeGenerationDesign.UseNativeDensity = Native;
+                        var map = CreateMap(Width, Height);
+                        design.BuildDensityMap(noise, map, null, Width, Height, HorizontalScale, VerticalScale, offset,
+                            DiscardedTopLayers);
+                        return map;
+                    }
+                    var expected = Build(false);
+                    var actual = Build(true);
+                    for (var x = 0; x < Width; ++x)
+                    for (var y = 0; y < Height - DiscardedTopLayers; ++y)
+                    for (var z = 0; z < Width; ++z)
+                        Assert.AreEqual(BitConverter.SingleToInt32Bits(expected[x][y][z]),
+                            BitConverter.SingleToInt32Bits(actual[x][y][z]),
+                            $"seed={seed} perturb={perturb} offset={offset} x={x} y={y} z={z}");
+                }
+            }
+            finally
+            {
+                NormalBiomeGenerationDesign.UseNativeDensity = previous;
+            }
+        }
+
+        [Test]
+        public void MeasureNormalDensity()
+        {
+            if (Environment.GetEnvironmentVariable("HEDRA_NOISE_BENCHMARK") != "1") Assert.Ignore("Opt-in CPU benchmark");
+            GameLoader.LoadArchitectureSpecificFilesIfNecessary(GameLoader.AppPath);
+            var design = new NormalBiomeGenerationDesign();
+            using var noise = new FastNoiseSIMD(546068172);
+            var previous = NormalBiomeGenerationDesign.UseNativeDensity;
+            var offsets = new Vector3[400];
+            var random = new Random(5);
+            for (var i = 0; i < offsets.Length; ++i)
+                offsets[i] = new Vector3(random.Next(-300, 300) * 128 - 8, 0, random.Next(-300, 300) * 128 - 8);
+            double Run(bool Native)
+            {
+                NormalBiomeGenerationDesign.UseNativeDensity = Native;
+                var best = double.MaxValue;
+                for (var pass = 0; pass < 7; ++pass)
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    foreach (var offset in offsets)
+                        design.BuildDensityMap(noise, CreateMap(19, 33), null, 19, 33, 8, 32, offset, 3);
+                    best = Math.Min(best, (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency / offsets.Length);
+                }
+                return best;
+            }
+            try
+            {
+                Run(false); Run(true);
+                var managed = Run(false);
+                var native = Run(true);
+                TestContext.Progress.WriteLine($"DENSITY_BENCH managed_ms={managed:F4} native_ms={native:F4} speedup={managed / native:F2}");
+            }
+            finally
+            {
+                NormalBiomeGenerationDesign.UseNativeDensity = previous;
+            }
+        }
+
+        private static float[][][] CreateMap(int Width, int Height)
+        {
+            var map = new float[Width][][];
+            for (var x = 0; x < Width; ++x)
+            {
+                map[x] = new float[Height][];
+                for (var y = 0; y < Height; ++y) map[x][y] = new float[Width];
+            }
+            return map;
         }
 
         [TestCase("Perlin", 19, 33)]

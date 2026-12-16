@@ -93,6 +93,25 @@ namespace Hedra.Engine.Generation
             GC.SuppressFinalize(this);
         }
 
+        /// <summary>
+        ///     Writes the normal biome's density set (see NormalBiomeGenerationDesign) into Output, laid out
+        ///     [x][y][z] over a Width x Height x Width grid at y offset 0. The top SkipTopLayers layers are
+        ///     written as zero. Bitwise identical to the separate sets combined in managed code. Returns false,
+        ///     writing nothing, when perturbation or a non-FBM fractal needs the general path.
+        /// </summary>
+        public unsafe bool TryFillNormalDensitySet(float[] Output, float OffsetX, float OffsetZ, int Width, int Height,
+            float HorizontalScale, float VerticalScale, int SkipTopLayers)
+        {
+            if (Output.Length < Width * Height * Width) throw new ArgumentException("Output is too small", nameof(Output));
+            lock (_lock)
+            {
+                if (_disposed) return false;
+                fixed (float* output = Output)
+                    return HedraCoreNative.fastnoise_fillHedraDensitySet(_native, output, OffsetX, OffsetZ, Width, Height,
+                        HorizontalScale, VerticalScale, SkipTopLayers) != 0;
+            }
+        }
+
         public float[] GetSimplexSetWithFrequency(Vector3 Offset, Vector3 Size, Vector3 Scale, float frequency)
         {
             var size = (int)(Size.X * Size.Y * Size.Z);

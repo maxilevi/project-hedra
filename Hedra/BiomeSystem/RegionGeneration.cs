@@ -99,10 +99,11 @@ namespace Hedra.BiomeSystem
         }
 
         public void BuildDensityMap(FastNoiseSIMD Noise, int Width, int Height, float HorizontalScale,
-            float VerticalScale, Vector3 Offset, out float[][][] DensityMap)
+            float VerticalScale, Vector3 Offset, out float[][][] DensityMap, int DiscardedTopLayers = 0)
         {
             DensityMap = CreateMap<float>(Width, Height);
-            _design.BuildDensityMap(Noise, DensityMap, null, Width, Height, HorizontalScale, VerticalScale, Offset);
+            _design.BuildDensityMap(Noise, DensityMap, null, Width, Height, HorizontalScale, VerticalScale, Offset,
+                DiscardedTopLayers);
         }
 
         public void BuildHeightMap(FastNoiseSIMD Noise, int Width, float Scale, Vector2 Offset, out float[][] HeightMap)

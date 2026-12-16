@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Hedra.BiomeSystem;
 using Hedra.Core;
+using Hedra.Engine.BiomeSystem;
 using Hedra.Engine.Rendering;
 using Hedra.Numerics;
 
@@ -44,6 +45,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private int _waterHeight;
         private bool _cacheColorSamples;
         private float[] _colorNoise;
+        private bool _cacheColumnColors;
         private bool[] _colorNoiseSet;
         private RegionColor[] _grassRegions;
         private Vector4[] _grassColors;
@@ -102,6 +104,22 @@ namespace Hedra.Engine.Generation.ChunkSystem
             noiseValuesMapHeight = _boundsY / _sampleHeight;
         }
 
+        private RegionColor[] _columnRegionColors;
+
+        /// <summary>
+        ///     Memoized RegionCache.GetAverageRegionColor for a cell column. Land cells look up the world position;
+        ///     water cells keep their historical lookup of the chunk-local corner.
+        /// </summary>
+        public RegionColor GetColumnRegionColor(RegionCache Cache, int X, int Z, bool Water, Vector3 Corner,
+            int OffsetX, int OffsetZ)
+        {
+            Vector3 Position() => Water ? Corner : new Vector3(Corner.X + OffsetX, 0, Corner.Z + OffsetZ);
+            if ((uint)X >= CellWidth || (uint)Z >= CellWidth) return Cache.GetAverageRegionColor(Position());
+            _columnRegionColors ??= new RegionColor[CellWidth * CellWidth * 2];
+            var index = (X * CellWidth + Z) * 2 + (Water ? 1 : 0);
+            return _columnRegionColors[index] ??= Cache.GetAverageRegionColor(Position());
+        }
+
         public Vector4 GetColor(ref GridCell Cell, RegionColor RegionColor)
         {
             var position = Cell.P[0] / _blockSize;
@@ -114,18 +132,18 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var colorCount = 0;
             var column = x * Chunk.BoundsZ + z;
             float noise;
-            if (_cacheColorSamples && _colorNoiseSet[column]) noise = _colorNoise[column];
+            if (_cacheColumnColors && _colorNoiseSet[column]) noise = _colorNoise[column];
             else
             {
                 noise = World.GetNoise((Cell.P[0].X + _offsetX) * .00075f, (Cell.P[0].Z + _offsetZ) * .00075f);
-                if (_cacheColorSamples)
+                if (_cacheColumnColors)
                 {
                     _colorNoise[column] = noise;
                     _colorNoiseSet[column] = true;
                 }
             }
             var regionColor = RegionColor;
-            var hasGrassColor = _cacheColorSamples && ReferenceEquals(_grassRegions[column], RegionColor);
+            var hasGrassColor = _cacheColumnColors && ReferenceEquals(_grassRegions[column], RegionColor);
             var grassColor = hasGrassColor ? _grassColors[column] : Vector4.Zero;
 
             // The common interior case has all 27 material samples in the
@@ -187,7 +205,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
                     AddColorIfNecessary(x + _x, _y + y, z + _z, ref regionColor, ref noise, ref color, ref colorCount,
                         ref grassColor, ref hasGrassColor);
             
-            if (_cacheColorSamples && hasGrassColor)
+            if (_cacheColumnColors && hasGrassColor)
             {
                 if (!ReferenceEquals(_grassRegions[column], RegionColor)) _grassAverageCounts[column] = 0;
                 _grassRegions[column] = RegionColor;
@@ -231,7 +249,7 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (type != BlockType.Water && type != BlockType.Air && type != BlockType.None)
             {
                 Vector4 blockColor;
-                if (_cacheColorSamples && type == BlockType.Grass)
+                if (_cacheColumnColors && type == BlockType.Grass)
                 {
                     if (!HasGrassColor)
                     {
@@ -326,7 +344,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
             _cellFirstY = FirstY;
             _cellHeight = LastY - FirstY + VerticalStep + 1;
             _cacheColorSamples = BuildSurfaceMasks && HorizontalStep == 1 && VerticalStep == 1;
-            if (_cacheColorSamples)
+            /* Color noise and grass color depend only on the column (and region), never on the stone-shade RNG, so
+             * every step can memoize them. */
+            _cacheColumnColors = BuildSurfaceMasks;
+            if (_cacheColumnColors)
             {
                 _colorNoise = new float[Chunk.BoundsX * Chunk.BoundsZ];
                 _colorNoiseSet = new bool[_colorNoise.Length];
@@ -335,6 +356,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 _grassAverages = ArrayPool<Vector4>.Shared.Rent(_colorNoise.Length * GrassAverageStride);
                 _grassAverageCounts = ArrayPool<uint>.Shared.Rent(_colorNoise.Length);
                 Array.Clear(_grassAverageCounts, 0, _colorNoise.Length);
+            }
+            if (_cacheColorSamples)
+            {
                 var rows = CellWidth * _cellHeight;
                 _grassRows = ArrayPool<ulong>.Shared.Rent(rows);
                 _otherColorRows = ArrayPool<ulong>.Shared.Rent(rows);

@@ -13,8 +13,9 @@ namespace Hedra.BiomeSystem
         public virtual float DirtFrequency => 0.005f;
         public virtual float DirtThreshold => 0.3f;
 
+        /// <param name="DiscardedTopLayers">Top layers the caller overwrites; their values are unspecified.</param>
         public virtual void BuildDensityMap(FastNoiseSIMD Noise, float[][][] DensityMap, BlockType[][][] TypeMap,
-            int Width, int Height, float HorizontalScale, float VerticalScale, Vector3 Offset)
+            int Width, int Height, float HorizontalScale, float VerticalScale, Vector3 Offset, int DiscardedTopLayers = 0)
         {
             DoBuildDensityMap(Noise, DensityMap, TypeMap, Width, Height, HorizontalScale, VerticalScale, Offset);
         }
