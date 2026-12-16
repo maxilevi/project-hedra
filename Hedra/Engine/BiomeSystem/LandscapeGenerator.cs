@@ -56,13 +56,19 @@ namespace Hedra.Engine.BiomeSystem
             var hasRiver = Parent.Biome.Generation.HasRivers;
             var pathMap = hasPath ? FillPath(depth, Parent.Biome.Generation) : null;
             var isRiverConstant = true;
+            var groundworks = World.WorldBuilding.GetGroundworksFor(new Vector2(OffsetX, OffsetZ)).ToList();
+            /* Where each column's open sky starts. Structure groundworks change densities after the first pass,
+             * so chunks with them compute every block. */
+            var skyStartBuffer = stackalloc int[(depth + OutOfChunkBorderSize) * (width + OutOfChunkBorderSize)];
+            var skyStarts = groundworks.Count == 0 ? skyStartBuffer : null;
 
             using (GenerationMetrics.Measure("define_first_pass"))
                 FirstPass(sampledDensity, pathMap, densityMultipliers, cutoffHeights, depth,
-                    SmallFrequencies: smallFrequencies);
+                    SmallFrequencies: smallFrequencies, SkyStarts: skyStarts);
             using (GenerationMetrics.Measure("define_second_pass"))
                 SecondPass(sampledBlocks, pathMap, depth, sampledDensity, densityMultipliers, cutoffHeights, ref hasWater,
-                    rng, hasRiver, ref isRiverConstant, SmallFrequencies: smallFrequencies);
+                    rng, hasRiver, ref isRiverConstant, SmallFrequencies: smallFrequencies, SkyStarts: skyStarts,
+                    Groundworks: groundworks);
 
             using (GenerationMetrics.Measure("define_copy_blocks")) CopyBlocks(sampledBlocks, Blocks);
             if (Environment.GetEnvironmentVariable("HEDRA_VERIFY_TERRAIN") == "1")
@@ -75,7 +81,7 @@ namespace Hedra.Engine.BiomeSystem
         }
 
         private unsafe void FirstPass(float* sampledDensity, float[][] pathMap, float* densityMultipliers,
-            float[] cutoffHeights, int depth, bool Reference = false, float* SmallFrequencies = null)
+            float[] cutoffHeights, int depth, bool Reference = false, float* SmallFrequencies = null, int* SkyStarts = null)
         {
             const int border = OutOfChunkBorderSize / 2;
             var realDepth = depth + OutOfChunkBorderSize;
@@ -111,8 +117,17 @@ namespace Hedra.Engine.BiomeSystem
                 var fractionZ = ((z + border) & (noise3DScaleWidth - 1)) / (float)noise3DScaleWidth;
                 var zWeights = new Vector4(1 - fractionZ, 1 - fractionZ, fractionZ, fractionZ);
                 if (!Reference) CacheDensityColumn(x, z, noise3D, negativeX, positiveX);
+                var skyStart = SkyStarts == null || affectedByPlateau
+                    ? Chunk.BoundsY
+                    : FindSkyStart(abovePathHeight, densityMultiplier * abovePathModifier, negativeX, positiveX, zWeights);
+                if (SkyStarts != null) SkyStarts[(x + border) * realDepth + z + border] = skyStart;
+                var column = sampledDensity + (x + border) * realDepth * Chunk.BoundsY + z + border;
+                for (var y = skyStart; y < Chunk.BoundsY; ++y) column[y * realDepth] = SkyDensity;
+                /* The surface can only be found in the sky if every block under it is solid. */
+                if (skyStart < Chunk.BoundsY && x >= 0 && z >= 0 && x < depth && z < depth)
+                    cutoffHeights[x * depth + z] = skyStart;
 
-                for (var y = 0; y < Chunk.BoundsY; ++y)
+                for (var y = 0; y < skyStart; ++y)
                 {
                     var pathDensity = abovePathDensity;
                     var pathDensityModifier = abovePathModifier;
@@ -161,14 +176,15 @@ namespace Hedra.Engine.BiomeSystem
 
         private unsafe void SecondPass(SampledBlockWrapper sampledBlocks, float[][] pathMap, int depth,
             float* sampledDensity, float* densityMultipliers, float[] cutoffHeights, ref bool hasWater, Random rng,
-            bool hasRivers, ref bool isRiverConstant, bool Reference = false, float* SmallFrequencies = null)
+            bool hasRivers, ref bool isRiverConstant, bool Reference = false, float* SmallFrequencies = null,
+            int* SkyStarts = null, List<IGroundwork> Groundworks = null)
         {
             var dirtArray = FillDirt(depth, Parent.Biome.Generation);
             float[][] riverBorderMap = null;
             var riverMap = hasRivers ? FillRiver(depth, Parent.Biome.Generation, out riverBorderMap) : null;
             var sampledDensityWidth = OutOfChunkBorderSize + depth;
             var sampledDensityOffset = OutOfChunkBorderSize / 2;
-            var groundworks = World.WorldBuilding.GetGroundworksFor(new Vector2(OffsetX, OffsetZ)).ToList();
+            var groundworks = Groundworks ?? World.WorldBuilding.GetGroundworksFor(new Vector2(OffsetX, OffsetZ)).ToList();
 
             for (var x = 0; x < depth; x++)
             for (var z = 0; z < depth; z++)
@@ -251,7 +267,16 @@ namespace Hedra.Engine.BiomeSystem
                     var density = sampledDensity + (x + sampledDensityOffset) * sampledDensityWidth * Chunk.Height
                         + upperBand * sampledDensityWidth + z + sampledDensityOffset;
                     var block = sampledBlocks[x, upperBand, z];
-                    for (var y = upperBand; y < Chunk.Height; ++y, density += sampledDensityWidth, block += depth)
+                    var skyStart = SkyStarts == null
+                        ? Chunk.Height
+                        : SkyStarts[(x + sampledDensityOffset) * sampledDensityWidth + z + sampledDensityOffset];
+                    for (var y = skyStart; y < Chunk.Height; ++y)
+                    {
+                        var sky = sampledBlocks[x, y, z];
+                        sky->Type = BlockType.Air;
+                        sky->Density = SkyDensity;
+                    }
+                    for (var y = upperBand; y < skyStart; ++y, density += sampledDensityWidth, block += depth)
                     {
                         block->Density = *density - riverDensity + bonusDensity;
                         block->Type = block->Density > 0 ? solidType : BlockType.Air;
@@ -263,6 +288,28 @@ namespace Hedra.Engine.BiomeSystem
                 if (Reference) GrassBlockPassReference(sampledBlocks, sampledDensity, x, z, makeDirt, depth);
                 else GrassBlockPass(sampledBlocks, sampledDensity, x, z, makeDirt, depth, highestNonAir);
             }
+        }
+
+        /* Any density at or below -20.47 is stored as the same saturated air block, and the first pass fills
+         * the open sky with this. The gap leaves room for interpolation rounding. */
+        private const float SkyDensity = -24f;
+
+        /* The lowest height from which every block of a column is saturated air. Above the path band the density
+         * is linear in Y inside each vertical noise cell, so a cell is all sky when both its end blocks are.
+         * Never below the water band, which the second pass treats block by block. */
+        private static unsafe int FindSkyStart(float Height, float DensityScale, Vector4* NegativeX, Vector4* PositiveX,
+            Vector4 ZWeights)
+        {
+            const int lowest = (int)(BiomePool.RiverMaxHeight + 8) + 1;
+            float Density(int Y) => CalculateDensityForBlock(Height,
+                DensityScale == 0 ? 0 : InterpolateDensityColumn(Y, NegativeX, PositiveX, ZWeights) * DensityScale, Y);
+            var start = Chunk.BoundsY;
+            for (var cell = Chunk.BoundsY - noise3DScaleHeight; cell >= lowest; cell -= noise3DScaleHeight)
+            {
+                if (Density(cell) > SkyDensity || Density(cell + noise3DScaleHeight - 1) > SkyDensity) break;
+                start = cell;
+            }
+            return start;
         }
 
         private static float CalculatePathDensity(float path, float y)

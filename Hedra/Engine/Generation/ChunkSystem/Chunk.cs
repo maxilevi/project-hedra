@@ -6,6 +6,7 @@
  */
 
 using System;
+using System.Runtime.InteropServices;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -44,7 +45,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
         private readonly ChunkStructuresMeshBuilder _structuresBuilder;
         private readonly ChunkTerrainMeshBuilder _terrainBuilder;
         private readonly object _waterLock = new ();
-        private readonly Block[] _blocks;
+        /* Blocks up to the chunk's highest non-sky block; read through the indexer, which keeps the full-height layout. */
+        private BlockStorage _storage = BlockStorage.Empty;
+        [ThreadStatic] private static Block[] _generationBlocks;
         private int _currentNeedsRebuildCount;
         private byte[] _heightCache;
         private ChunkColumnExtents? _columnExtents;
@@ -67,7 +70,6 @@ namespace Hedra.Engine.Generation.ChunkSystem
             _terrainBuilder = new ChunkTerrainMeshBuilder(this);
             _structuresBuilder = new ChunkStructuresMeshBuilder(this);
             _blocksLock = new object();
-            _blocks = new Block[BoundsX * BoundsY * BoundsZ];
             _regionCache = new RegionCache(Position, Position + new Vector3(Width, 0, Width));
             Biome = World.BiomePool.GetPredominantBiome(this);
             Landscape = World.BiomePool.GetGenerator(this);
@@ -151,12 +153,30 @@ namespace Hedra.Engine.Generation.ChunkSystem
         public int MaximumHeight => _terrainBuilder.Sparsity?.MaximumHeight ?? BoundsY - 1;
         public int MinimumHeight => _terrainBuilder.Sparsity?.MinimumHeight ?? 0;
 
-        public Block this[int Index] => _blocks[Index];
+        /* Index uses the full-height layout X * BoundsY * BoundsZ + Y * BoundsZ + Z. Blocks above the stored top
+         * are all the same open-sky block, so only the part of the chunk up to the terrain is kept in memory. */
+        public Block this[int Index]
+        {
+            get
+            {
+                /* Published with Volatile.Write; the reads below depend on this reference. */
+                var storage = _storage;
+                var inColumn = (uint)Index & (BlockStorage.ColumnSize - 1);
+                if (inColumn >> BlockStorage.RowShift >= storage.Top) return storage.Above;
+                return storage.Blocks[((uint)Index >> BlockStorage.ColumnShift) * storage.RowsSize + inColumn];
+            }
+        }
 
+        /* Test fixtures: use a full-height block array as is (later writes to it stay visible), or read one back. */
+        private void UseFullBlocks(Block[] Blocks) => Volatile.Write(ref _storage, BlockStorage.Wrap(Blocks));
+        private Block[] GetFullBlocks() => _storage.Top == BoundsY ? _storage.Blocks : _storage.Expand();
 
-        public int MemoryUsed => IsCompressed ? 0 : (_blocks?.Length ?? BoundsX * BoundsZ * BoundsY) * sizeof(ushort);
+        /* Highest stored block layer plus one; every block at or above it is the open-sky block. */
+        public int StoredTop => (int)_storage.Top;
 
-        public bool IsCompressed => _blocks == null;
+        public int MemoryUsed => _storage.Blocks.Length * sizeof(ushort);
+
+        public bool IsCompressed => false;
 
         public bool HasWater
         {
@@ -188,10 +208,14 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 if (Disposed) throw new ArgumentException("Cannot build a disposed chunk.");
                 lock (_blocksLock)
                 {
-                    var details = Landscape.GenerateBlocks(_blocks);
+                    /* Generate into a reused full-height array, then keep only the part below the open sky. */
+                    var blocks = _generationBlocks ??= new Block[BoundsX * BoundsY * BoundsZ];
+                    Array.Clear(blocks);
+                    var details = Landscape.GenerateBlocks(blocks);
                     IsRiverConstant = details.IsRiverConstant;
-                    FillHeightCache(_blocks);
-                    _columnExtents = ChunkColumnExtents.Build(_blocks);
+                    FillHeightCache(blocks);
+                    _columnExtents = ChunkColumnExtents.Build(blocks);
+                    Volatile.Write(ref _storage, BlockStorage.Compact(blocks));
                 }
             }
             finally
@@ -463,12 +487,14 @@ namespace Hedra.Engine.Generation.ChunkSystem
         {
             lock (_blocksLock)
             {
-                _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z] =
-                    new Block(Type, _blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z].Density);
+                var blocks = _storage.Expand();
+                blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z] =
+                    new Block(Type, blocks[X * BoundsZ * BoundsY + Y * BoundsZ + Z].Density);
                 /* Height and sparsity derive from the blocks; refresh them so queries and meshing see the edit. */
                 _terrainBuilder.Sparsity = null;
-                FillHeightCache(_blocks, false);
-                _columnExtents = ChunkColumnExtents.Build(_blocks);
+                FillHeightCache(blocks, false);
+                _columnExtents = ChunkColumnExtents.Build(blocks);
+                Volatile.Write(ref _storage, BlockStorage.Compact(blocks));
             }
 
             Interlocked.Increment(ref _needsRebuildCount);
@@ -559,6 +585,67 @@ namespace Hedra.Engine.Generation.ChunkSystem
             Mesh?.Dispose();
             Landscape?.Dispose();
             ChunkTerrainMeshBuilder.ClearMapping(Position);
+        }
+
+        private sealed class BlockStorage
+        {
+            static BlockStorage()
+            {
+                if (1 << RowShift != BoundsZ || 1 << ColumnShift != ColumnSize)
+                    throw new InvalidOperationException("Block storage shifts do not match the chunk bounds.");
+            }
+
+            public const int ColumnSize = BoundsY * BoundsZ;
+            public const int RowShift = 5;
+            public const int ColumnShift = 13;
+            public static readonly BlockStorage Empty = new(Array.Empty<Block>(), 0, default);
+
+            public readonly Block[] Blocks;
+            public readonly uint Top;
+            public readonly uint RowsSize;
+            public readonly Block Above;
+
+            private BlockStorage(Block[] Blocks, int Top, Block Above)
+            {
+                this.Blocks = Blocks;
+                this.Top = (uint)Top;
+                RowsSize = (uint)(Top * BoundsZ);
+                this.Above = Above;
+            }
+
+            public static BlockStorage Wrap(Block[] Full) => new(Full, BoundsY, default);
+
+            /* Keeps the layers below the highest one that differs from the topmost block. */
+            public static BlockStorage Compact(Block[] Full)
+            {
+                var bits = MemoryMarshal.Cast<Block, ushort>(Full.AsSpan());
+                var above = Full[ColumnSize - 1];
+                Span<ushort> sky = stackalloc ushort[BoundsZ];
+                sky.Fill(above._bits);
+                var top = 0;
+                for (var x = 0; x < BoundsX; ++x)
+                for (var y = BoundsY - 1; y >= top; --y)
+                {
+                    if (bits.Slice(x * ColumnSize + y * BoundsZ, BoundsZ).SequenceEqual(sky)) continue;
+                    top = y + 1;
+                    break;
+                }
+                var blocks = new Block[BoundsX * top * BoundsZ];
+                for (var x = 0; x < BoundsX; ++x)
+                    Array.Copy(Full, x * ColumnSize, blocks, x * top * BoundsZ, top * BoundsZ);
+                return new BlockStorage(blocks, top, above);
+            }
+
+            public Block[] Expand()
+            {
+                var full = new Block[BoundsX * ColumnSize];
+                for (var x = 0; x < BoundsX; ++x)
+                {
+                    Array.Copy(Blocks, x * (int)RowsSize, full, x * ColumnSize, (int)RowsSize);
+                    Array.Fill(full, Above, x * ColumnSize + (int)RowsSize, ColumnSize - (int)RowsSize);
+                }
+                return full;
+            }
         }
 
         private static byte[] CompressRLE(Block[] Blocks)
@@ -661,10 +748,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
 
         public void Test()
         {
-            if (_blocks == null) return;
             var sw = new Stopwatch();
             sw.Start();
-            var bytes = CompressRLE(_blocks);
+            var bytes = CompressRLE(_storage.Expand());
             sw.Stop();
             Chat.Log($"RLE took '{sw.ElapsedMilliseconds}' MS and compressed 512KB into '{bytes.Length / 1024}'KB");
         }

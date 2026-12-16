@@ -112,7 +112,7 @@ namespace HedraTests.Rendering
                             : height - y < 7 ? BlockType.Dirt : BlockType.Stone;
                     blocks[x * Chunk.BoundsY * Chunk.BoundsZ + y * Chunk.BoundsZ + z] = new Block(type, density);
                 }
-                Set(typeof(Chunk), chunk, "_blocks", blocks);
+                SetBlocks(chunk, blocks);
                 provider.Terrain.Add(new Vector2(cx * Chunk.Width, cz * Chunk.Width), chunk);
                 if (cx == 0 && cz == 0) { Parent = chunk; Blocks = blocks; }
             }
@@ -120,6 +120,13 @@ namespace HedraTests.Rendering
             Cache = new RegionCache(Vector3.Zero, new Vector3(Chunk.Width, 0, Chunk.Width));
             Builder = new ChunkTerrainMeshBuilder(Parent) { Sparsity = ChunkSparsity.From(Parent) };
         }
+
+        /* Chunks keep blocks in compact storage; these wrap or return a full-height array. */
+        public static void SetBlocks(Chunk Chunk, Block[] Blocks) =>
+            typeof(Chunk).GetMethod("UseFullBlocks", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Chunk, new object[] { Blocks });
+
+        public static Block[] GetBlocks(Chunk Chunk) =>
+            (Block[])typeof(Chunk).GetMethod("GetFullBlocks", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Chunk, null);
 
         public static void Set(Type Type, object Target, string Field, object Value) =>
             Type.GetField(Field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Target, Value);

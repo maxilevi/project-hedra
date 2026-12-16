@@ -71,7 +71,7 @@ namespace HedraTests.Rendering
             var salt = 0;
             foreach (var chunk in World.Provider.SearcheableChunks.Values)
             {
-                var blocks = (Block[])typeof(Chunk).GetField("_blocks", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(chunk);
+                var blocks = HeadlessTerrainFixture.GetBlocks(chunk);
                 for (var i = 0; i < blocks.Length; i++) blocks[i]._bits = (ushort)((i * 40503 + salt) ^ (i >> 16));
                 salt += 117;
             }
