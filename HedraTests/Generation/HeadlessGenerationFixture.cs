@@ -105,7 +105,7 @@ namespace HedraTests.Generation
             HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "<OffsetZ>k__BackingField", Z);
             HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "<Position>k__BackingField", new Vector3(X, 0, Z));
             HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "<Biome>k__BackingField", region);
-            HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "_blocks", Blocks);
+            HeadlessTerrainFixture.SetBlocks(chunk, Blocks);
             HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "_waterLock", new object());
             _chunk = chunk;
             _generator = new Generator(chunk);

@@ -44,7 +44,7 @@ namespace Hedra.AISystem.Behaviours
         {
             lock (_lock)
             {
-                return _storage[Parent].RebuildIfNecessary(Parent, NewTarget);
+                return _storage.TryGetValue(Parent, out var grid) && grid.RebuildIfNecessary(Parent, NewTarget);
             }
         }
 
@@ -52,7 +52,7 @@ namespace Hedra.AISystem.Behaviours
         {
             lock (_lock)
             {
-                return _storage[Parent].RebuildForNewTarget(Parent);
+                return _storage.TryGetValue(Parent, out var grid) && grid.RebuildForNewTarget(Parent);
             }
         }
 
@@ -70,7 +70,8 @@ namespace Hedra.AISystem.Behaviours
         {
             lock (_lock)
             {
-                _storage[Parent].ResetTime();
+                /* An entity's AI can still ask for a path after its grid was released; there is nothing to reset. */
+                if (_storage.TryGetValue(Parent, out var grid)) grid.ResetTime();
             }
         }
 

@@ -282,7 +282,8 @@ namespace Hedra.Engine.Generation
             Log.WriteLine($"{Label} working_set_mb={Environment.WorkingSet / 1048576} managed_heap_mb={GC.GetTotalMemory(false) / 1048576} " +
                           $"gc_committed_mb={info.TotalCommittedBytes / 1048576} gc_heap_mb={info.HeapSizeBytes / 1048576} " +
                           $"gen0={GC.CollectionCount(0)} gen1={GC.CollectionCount(1)} gen2={GC.CollectionCount(2)} " +
-                          $"chunks={chunks.Count} expanded_block_arrays={expanded} block_arrays_mb={expanded * Chunk.BoundsX * Chunk.BoundsY * Chunk.BoundsZ * 2 / 1048576}");
+                          $"chunks={chunks.Count} expanded_block_arrays={expanded} block_arrays_mb={chunks.Sum(C => (long)C.MemoryUsed) / 1048576} " +
+                          $"full_block_arrays_mb={expanded * Chunk.BoundsX * Chunk.BoundsY * Chunk.BoundsZ * 2 / 1048576}");
         }
 
         private static bool IsReady(Chunk Chunk) => Chunk != null && !Chunk.Disposed && Chunk.IsGenerated

@@ -167,8 +167,7 @@ namespace HedraTests.Generation
             var expected = ChunkSparsity.FromBlockScan(terrain.Parent);
             foreach (var chunk in World.Provider.SearcheableChunks.Values)
             {
-                var blocks = (Block[])typeof(Chunk).GetField("_blocks",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(chunk);
+                var blocks = HedraTests.Rendering.HeadlessTerrainFixture.GetBlocks(chunk);
                 HedraTests.Rendering.HeadlessTerrainFixture.Set(typeof(Chunk), chunk, "_columnExtents",
                     (ChunkColumnExtents?)ChunkColumnExtents.Build(blocks));
             }
