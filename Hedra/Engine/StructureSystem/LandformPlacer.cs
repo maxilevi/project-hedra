@@ -10,10 +10,16 @@ public class LandformPlacer
     
     public static Landform Sample(Vector2 Offset, RandomDistribution Rng)
     {
-        if(!CanPlace(Offset, Rng)) return null;
-        var landform = LandformLoader.New(Offset, (LandformType) Rng.Next(0, (int)LandformType.MaxLandforms));
-        World.WorldBuilding.AddLandform(landform);
+        var landform = Create(Offset, Rng);
+        if (landform != null) World.WorldBuilding.AddLandform(landform);
         return landform;
+    }
+
+    /* The landform a chunk offset would get, without registering it with the world (used by the far terrain). */
+    public static Landform Create(Vector2 Offset, RandomDistribution Rng)
+    {
+        if(!CanPlace(Offset, Rng)) return null;
+        return LandformLoader.New(Offset, (LandformType) Rng.Next(0, (int)LandformType.MaxLandforms));
     }
 
     private static bool CanPlace(Vector2 Offset, RandomDistribution Rng)

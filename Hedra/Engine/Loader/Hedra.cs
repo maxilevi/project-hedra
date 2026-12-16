@@ -237,6 +237,7 @@ namespace Hedra.Engine.Loader
             SoundtrackManager.Update();
             if (!GenerationBenchmark.Enabled) AutosaveManager.Update();
             using (GenerationMetrics.Measure("frame_executer")) Executer.Update();
+            using (GenerationMetrics.Measure("frame_far_terrain")) global::Hedra.Engine.Rendering.FarTerrain.Update();
             using (GenerationMetrics.Measure("frame_uploads")) DistributedExecuter.Update();
             Network.Instance.Update();
             LocalPlayer.Instance.Loader.Dispatch();

@@ -157,6 +157,8 @@ namespace Hedra.Engine.Rendering
             FrameGpuProfiler.Mark("terrain");
             StaticBind();
             StaticBuffer.Draw(ToDraw);
+            FrameGpuProfiler.Mark("far-terrain");
+            FarTerrain.Draw(StaticShader);
         }
 
         private static void WaterDraw(Dictionary<Vector2, Chunk> ToDraw)
@@ -217,6 +219,7 @@ namespace Hedra.Engine.Rendering
 
             StaticShader.SetUniform("PlayerPosition", GameManager.Player.Position);
             StaticShader.SetUniform("Dither", 0);
+            StaticShader.SetUniform("InnerRadius", 0f);
             StaticShader.SetUniform("BakedOffset", BakedOffset);
             StaticShader.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,

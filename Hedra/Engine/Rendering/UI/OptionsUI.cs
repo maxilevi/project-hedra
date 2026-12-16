@@ -134,6 +134,9 @@ namespace Hedra.Engine.Rendering.UI
             var viewValuesList = new List<string>();
             for (var i = GeneralSettings.MinLoadingRadius; i < GeneralSettings.MaxLoadingRadius + 1; i++)
                 viewValuesList.Add(i.ToString());
+            /* Past the loaded chunks the far terrain takes over. */
+            for (var i = GeneralSettings.MaxLoadingRadius + 32; i <= GeneralSettings.MaxFarViewDistance; i += 32)
+                viewValuesList.Add(i.ToString());
 
             var viewValues = viewValuesList.ToArray();
 
@@ -147,22 +150,25 @@ namespace Hedra.Engine.Rendering.UI
                     { Text = viewValues[(GeneralSettings.MaxLoadingRadius - GeneralSettings.MinLoadingRadius) / 2] }
             };
 
+            var currentViewDistance = GameSettings.FarViewDistance > 0 ? GameSettings.FarViewDistance : GameSettings.ChunkLoaderRadius;
             for (var i = 0; i < viewValues.Length; i++)
-                if (int.Parse(viewValues[i]) == GameSettings.ChunkLoaderRadius)
+                if (int.Parse(viewValues[i]) == currentViewDistance)
                 {
                     viewDistance.CurrentValue.Text = viewValues[i];
                     viewDistance.Index = i;
                 }
 
-            viewDistance.LeftArrow.Click += delegate
+            void ApplyViewDistance()
             {
-                GameSettings.ChunkLoaderRadius = viewDistance.Index + GeneralSettings.MinLoadingRadius;
-            };
+                var value = int.Parse(viewValues[viewDistance.Index]);
+                GameSettings.FarViewDistance = value > GeneralSettings.MaxLoadingRadius ? value : 0;
+                GameSettings.ChunkLoaderRadius = value > GeneralSettings.MaxLoadingRadius
+                    ? GeneralSettings.FarTerrainChunkRadius
+                    : value;
+            }
 
-            viewDistance.RightArrow.Click += delegate
-            {
-                GameSettings.ChunkLoaderRadius = viewDistance.Index + GeneralSettings.MinLoadingRadius;
-            };
+            viewDistance.LeftArrow.Click += delegate { ApplyViewDistance(); };
+            viewDistance.RightArrow.Click += delegate { ApplyViewDistance(); };
 
             var fpsLimitList = new List<Translation>();
             fpsLimitList.AddRange(Enumerable.Range(0, 12 + 1 + 22).Select(I => (I * 5 + 30).ToString())

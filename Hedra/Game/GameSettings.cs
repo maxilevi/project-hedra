@@ -97,6 +97,8 @@ namespace Hedra.Game
         [Setting] public static bool SmoothCamera { get; set; } = true;
 
         [Setting] public static int ChunkLoaderRadius { get; set; } = 24;
+        /* View distance in chunks when it reaches past the loaded chunks (above MaxLoadingRadius); zero otherwise. */
+        [Setting] public static int FarViewDistance { get; set; }
 
         [Setting] public static bool TrackpadMode { get; set; } = OperatingSystem.IsMacOS();
 

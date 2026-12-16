@@ -73,6 +73,12 @@ namespace Hedra.Engine.Generation.ChunkSystem
         {
             MaxFog = Math.Max(0, _activeChunks - 1f) * Chunk.Width;
             MinFog = Math.Max(0, MaxFog - _fogStep);
+            if (Hedra.Engine.Rendering.FarTerrain.Enabled)
+            {
+                /* The far terrain continues the ground past the loaded chunks, so fog sits at its edge instead. */
+                MaxFog = Hedra.Engine.Rendering.FarTerrain.Radius;
+                MinFog = MaxFog * 0.55f;
+            }
 
             if (Math.Abs(_activeChunks - _targetActivechunks) > .05f || Force)
                 SkyManager.FogManager.UpdateFogSettings(MinFog, MaxFog);

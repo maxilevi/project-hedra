@@ -29,6 +29,9 @@ namespace Hedra.Game
         public const int MaxWeights = 3;
         public const int MaxLoadingRadius = 64;
         public const int MinLoadingRadius = 8;
+        /* View distances past MaxLoadingRadius draw the far terrain beyond this many loaded chunks. */
+        public const int FarTerrainChunkRadius = 32;
+        public const int MaxFarViewDistance = 256;
         public const int MaxChunks = MaxLoadingRadius * MaxLoadingRadius;
         public static readonly Vector3 SpawnPoint = new Vector3(5000, 0, 5000);
     }

@@ -56,6 +56,11 @@ namespace Hedra.Engine.Generation
                     Log.WriteLine($"GEN_SCREENSHOT file={Recorder.SaveScreenshot(ScreenshotFolder.TrimEnd('/') + "/")}");
                 }
                 if (PhysicsMobs > 0) UpdatePhysicsLoad();
+                if (GameSettings.FarViewDistance > 0 && HoldClock.Elapsed.TotalSeconds - _lastFarLog >= 2)
+                {
+                    _lastFarLog = HoldClock.Elapsed.TotalSeconds;
+                    Log.WriteLine($"FAR_TERRAIN t={HoldClock.Elapsed.TotalSeconds:F0} tiles={Rendering.FarTerrain.TileCount} radius={Rendering.FarTerrain.Radius:F0} inner={Rendering.FarTerrain.InnerRadius:F0}");
+                }
                 if (HoldClock.Elapsed.TotalSeconds >= HoldSeconds) Engine.Program.GameWindow.Close();
                 return;
             }
@@ -72,8 +77,13 @@ namespace Hedra.Engine.Generation
                 if (int.TryParse(Environment.GetEnvironmentVariable("HEDRA_GENERATION_RADIUS"), out var radiusOverride))
                     GameSettings.ChunkLoaderRadius = Math.Clamp(radiusOverride, GeneralSettings.MinLoadingRadius,
                         GeneralSettings.MaxLoadingRadius);
+                if (int.TryParse(Environment.GetEnvironmentVariable("HEDRA_FAR_VIEW_DISTANCE"), out var farOverride))
+                    GameSettings.FarViewDistance = farOverride;
                 GameManager.LoadCharacter(DataManager.LoadPlayer(CharacterPath));
                 _position = LocalPlayer.Instance.Position;
+                /* HEDRA_BENCHMARK_LIFT raises the frozen character, for screenshots over the terrain. */
+                if (float.TryParse(Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_LIFT"), out var lift))
+                    _position += Vector3.UnitY * lift;
                 var center = World.ToChunkSpace(_position);
                 // Leave a two-chunk dependency border inside the unchanged loader radius.
                 var radius = Math.Max(1, GameSettings.ChunkLoaderRadius / 2 - 2);
@@ -191,6 +201,7 @@ namespace Hedra.Engine.Generation
 
         private static readonly Stopwatch _physicsClock = new Stopwatch();
         private static float _physicsDamage;
+        private static double _lastFarLog;
         private static readonly List<IEntity> _physicsSpawned = new List<IEntity>();
 
         /* Hostile mobs within 12 units of the player, i.e. ones that reached it. */

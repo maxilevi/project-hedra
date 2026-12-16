@@ -41,6 +41,9 @@ const mat4 ditherMat = mat4(
 
 uniform sampler2DShadow  ShadowTex;
 uniform bool Dither;
+/* Far terrain: hidden where loaded chunks already cover the ground. Zero for everything else. */
+uniform float InnerRadius;
+uniform vec3 PlayerPosition;
 const float NoShadowsFlag = -1.0;
 const float NoHighlightFlag = -2.0;
 const float FlagEpsilon = 0.1;
@@ -50,6 +53,10 @@ float CalculateShadows();
 void main()
 {
     if (Visibility < 0.005)
+    {
+        discard;
+    }
+    if (InnerRadius > 0.0 && length(base_vertex_position.xz - PlayerPosition.xz) < InnerRadius)
     {
         discard;
     }
