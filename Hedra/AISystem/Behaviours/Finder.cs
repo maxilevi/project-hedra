@@ -10,7 +10,9 @@ namespace Hedra.AISystem.Behaviours
 {
     public static class Finder
     {
-        public static void UpdateGrid(IEntity Parent, WaypointGrid Graph)
+        /* Returns true when the grid was sampled around the parent (rather than copied from a structure's
+         * waypoints), i.e. when it only depends on where the parent stood. */
+        public static bool UpdateGrid(IEntity Parent, WaypointGrid Graph)
         {
             var graph = (WaypointGraph)null;
             var nearbyGraphs = StructureHandler.GetNearStructures(Parent.Position).Where(S => S.Waypoints != null)
@@ -28,16 +30,16 @@ namespace Hedra.AISystem.Behaviours
             if (graph == null)
             {
                 SampleGridAndMergeGraphs(Parent, Graph, nearbyGraphs);
+                return nearbyGraphs.Length == 0;
             }
+
+            var targetPoint = Parent.SearchComponent<ITraverseAIComponent>().TargetPoint;
+            graph.GetNearestVertex(targetPoint, out var targetDistance);
+            if (targetDistance > Chunk.BlockSize * 2)
+                SampleGridAndMergeGraphs(Parent, Graph, nearbyGraphs);
             else
-            {
-                var targetPoint = Parent.SearchComponent<ITraverseAIComponent>().TargetPoint;
-                graph.GetNearestVertex(targetPoint, out var distance);
-                if (distance > Chunk.BlockSize * 2)
-                    SampleGridAndMergeGraphs(Parent, Graph, nearbyGraphs);
-                else
-                    Graph.Copy(graph);
-            }
+                Graph.Copy(graph);
+            return false;
         }
 
         private static void SampleGridAndMergeGraphs(IEntity Parent, WaypointGrid Graph, WaypointGraph[] NearbyGraphs)

@@ -48,6 +48,14 @@ namespace Hedra.AISystem.Behaviours
             }
         }
 
+        public bool RebuildForNewTarget(IEntity Parent)
+        {
+            lock (_lock)
+            {
+                return _storage[Parent].RebuildForNewTarget(Parent);
+            }
+        }
+
         public void Update(IEntity Parent)
         {
             if (!_init) Init();

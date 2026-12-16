@@ -77,7 +77,7 @@ namespace Hedra.AISystem.Behaviours
         protected virtual void ForceRebuildGraph()
         {
             TraverseStorage.Instance.ResetTime(Parent);
-            TraverseStorage.Instance.RebuildIfNecessary(Parent, true);
+            TraverseStorage.Instance.RebuildForNewTarget(Parent);
         }
 
         public override void Update()
