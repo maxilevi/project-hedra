@@ -118,7 +118,8 @@ namespace Hedra.Engine.Player.Inventory
             var currentDayColor = ShaderManager.LightColor;
             ShaderManager.SetLightColorInTheSameThread(Vector3.One);
 
-            var aspect = 1.33f;
+            /* The preview framebuffer is square; any other aspect squashes every item. */
+            var aspect = Framebuffer.Size.Width / (float)Framebuffer.Size.Height;
             var projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(10 * Mathf.Radian, aspect, 1, 1024f);
             Renderer.LoadProjection(projectionMatrix);
 

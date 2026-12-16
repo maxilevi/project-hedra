@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -176,6 +177,25 @@ namespace Hedra.Engine.Player.Inventory
             ItemDescription.Text = string.Empty;
             AccomodatePosition(ItemTexture);
             AccomodateScale(ItemTexture);
+            FitPreview(ItemTexture.Position, ItemTexture.Scale);
+        }
+
+        /* Places the item preview in a box (centre and half size, in GUI units) as the largest square that fits on
+         * screen and inside the panel. The preview is rendered square, so any other shape stretches it, and the
+         * offsets above were tuned for 1366x705: at other sizes the box hung off the panel over its text. */
+        protected void FitPreview(Vector2 Center, Vector2 HalfSize)
+        {
+            var panelMin = BackgroundTexture.Position - BackgroundTexture.Scale;
+            var panelMax = BackgroundTexture.Position + BackgroundTexture.Scale;
+            var min = Vector2.Max(Center - HalfSize, panelMin);
+            var max = Vector2.Min(Center + HalfSize, panelMax);
+            var center = (min + max) * .5f;
+            var half = Vector2.Max((max - min) * .5f, Vector2.Zero);
+            /* GUI units span the width and height of the window, so a square needs equal pixels on both axes. */
+            var aspect = GameSettings.Width / (float)Math.Max(1, GameSettings.Height);
+            var side = Math.Min(half.X * aspect, half.Y);
+            ItemTexture.Position = center;
+            ItemTexture.Scale = new Vector2(side / aspect, side);
         }
 
         protected void AccomodatePosition(UIElement Element)
@@ -199,6 +219,9 @@ namespace Hedra.Engine.Player.Inventory
             ItemTexture.Position = _weaponItemTexturePosition + Position;
             ItemTexture.Scale = WeaponItemTextureScale;
             ItemDescription.Text = Utils.FitString(CurrentItem.Description, 32);
+            /* Right of the attributes, between the title and the description. */
+            var panel = BackgroundTexture.Scale;
+            FitPreview(Position + new Vector2(.64f, .26f) * panel, new Vector2(.3f, .52f) * panel);
         }
 
         private void MakeColorOfTier()
