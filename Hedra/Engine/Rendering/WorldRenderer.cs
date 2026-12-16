@@ -35,6 +35,7 @@ namespace Hedra.Engine.Rendering
         private static uint[] _shadowCounts;
         public static Shader WaterShader { get; private set; }
         public static Shader StaticShader { get; private set; }
+        public static Shader FarTreeShader { get; private set; }
         public static float WaveMovement { get; private set; }
         public static BufferBalancer StaticBuffer { get; private set; }
         public static BufferBalancer InstanceBuffer { get; private set; }
@@ -54,6 +55,7 @@ namespace Hedra.Engine.Rendering
         {
             WaterShader = Shader.Build("Shaders/Water.vert", "Shaders/Water.frag");
             StaticShader = Shader.Build("Shaders/Static.vert", "Shaders/Static.frag");
+            FarTreeShader = Shader.Build("Shaders/FarTrees.vert", "Shaders/Static.frag");
 
             OpenSimplexNoise.Load(123);
             var noiseValues = CreateNoiseArray(out var width, out var height, out var depth);
@@ -159,6 +161,14 @@ namespace Hedra.Engine.Rendering
             StaticBuffer.Draw(ToDraw);
             FrameGpuProfiler.Mark("far-terrain");
             FarTerrain.Draw(StaticShader);
+            if (FarTerrain.HasTrees)
+            {
+                FrameGpuProfiler.Mark("far-trees");
+                FarTreeShader.Bind();
+                SetStaticUniforms(FarTreeShader);
+                FarTerrain.DrawTrees(FarTreeShader);
+                StaticShader.Bind();
+            }
         }
 
         private static void WaterDraw(Dictionary<Vector2, Chunk> ToDraw)
@@ -216,6 +226,12 @@ namespace Hedra.Engine.Rendering
         {
             Renderer.Disable(EnableCap.Blend);
             StaticShader.Bind();
+            SetStaticUniforms(StaticShader);
+        }
+
+        /* Uniforms shared by every program that uses Static.frag, set on the bound shader. */
+        private static void SetStaticUniforms(Shader StaticShader)
+        {
 
             StaticShader.SetUniform("PlayerPosition", GameManager.Player.Position);
             StaticShader.SetUniform("Dither", 0);

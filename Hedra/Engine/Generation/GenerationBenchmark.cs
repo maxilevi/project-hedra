@@ -59,7 +59,7 @@ namespace Hedra.Engine.Generation
                 if (GameSettings.FarViewDistance > 0 && HoldClock.Elapsed.TotalSeconds - _lastFarLog >= 2)
                 {
                     _lastFarLog = HoldClock.Elapsed.TotalSeconds;
-                    Log.WriteLine($"FAR_TERRAIN t={HoldClock.Elapsed.TotalSeconds:F0} tiles={Rendering.FarTerrain.TileCount} radius={Rendering.FarTerrain.Radius:F0} inner={Rendering.FarTerrain.InnerRadius:F0}");
+                    Log.WriteLine($"FAR_TERRAIN t={HoldClock.Elapsed.TotalSeconds:F0} tiles={Rendering.FarTerrain.TileCount} trees={Rendering.FarTerrain.TreeCount} radius={Rendering.FarTerrain.Radius:F0} inner={Rendering.FarTerrain.InnerRadius:F0}");
                 }
                 if (HoldClock.Elapsed.TotalSeconds >= HoldSeconds) Engine.Program.GameWindow.Close();
                 return;

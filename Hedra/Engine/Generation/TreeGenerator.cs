@@ -124,7 +124,7 @@ namespace Hedra.Engine.Generation
             underChunk.StaticBuffer.AddInstance(instance);
         }
 
-        private float SpaceNoise(float X, float Z)
+        public float SpaceNoise(float X, float Z)
         {
             return World.GetNoise(X * _spaceFrequency, (Z + 100) * _spaceFrequency) * 40f;
         }
