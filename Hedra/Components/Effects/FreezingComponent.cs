@@ -57,7 +57,9 @@ namespace Hedra.Components.Effects
             if (!(_time >= 1)) return;
             _pTime++;
             _time = 0;
-            Parent.Damage(_totalDamage / _totalTime, _damager, out var exp);
+            float exp;
+            using (HitFeedback.Suppress())
+                Parent.Damage(_totalDamage / _totalTime, _damager, out exp);
             if (_damager != null && _damager is IHumanoid humanoid)
                 humanoid.XP += exp;
 

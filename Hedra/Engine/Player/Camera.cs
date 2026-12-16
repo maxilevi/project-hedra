@@ -125,7 +125,9 @@ namespace Hedra.Engine.Player
 
         public void BuildCameraMatrix()
         {
-            ModelViewMatrix = Matrix4x4.CreateLookAt(CameraEyePosition, CameraLookAtPosition, Vector3.UnitY);
+            var shake = HitFeedback.ShakeOffset(Right, Vector3.UnitY);
+            ModelViewMatrix = Matrix4x4.CreateLookAt(CameraEyePosition + shake, CameraLookAtPosition + shake,
+                Vector3.UnitY);
         }
 
         public float TargetDistance { get; set; } = DefaultDistance;

@@ -22,6 +22,7 @@ using Hedra.Engine.Rendering;
 using Hedra.EntitySystem;
 using Hedra.Game;
 using Hedra.Numerics;
+using Hedra.Rendering.Particles;
 using Hedra.Rendering.UI;
 using Hedra.Sound;
 using SixLabors.ImageSharp;
@@ -40,6 +41,7 @@ namespace Hedra.Components
         public const float DefaultMissChance = 0.075f;
         private static readonly Vector4 DamageTint = new Vector4(2.0f, 0.1f, 0.1f, 1);
         private static readonly Vector4 DamageTint2 = Vector4.One;
+        private static readonly Vector4 HitFlash = new Vector4(6f, 6f, 6f, 1);
         private readonly List<BaseBillboard> _damageLabels;
         private readonly List<Predicate<IEntity>> _ignoreList;
         private float _attackedTimer;
@@ -108,7 +110,66 @@ namespace Hedra.Components
             _tintTimer = 0.25f;
             _tintStrength = Math.Max(Math.Min(1f, Strength * 15f), 0f);
             _targetTint = Mathf.Lerp(DamageTint * 8f, Vector4.One, 1f - _tintStrength);
-            Parent.Model.Tint = _targetTint;
+            /* A white flash first, which fades into the red tint; it holds while a hit stop freezes time. */
+            Parent.Model.Tint = HitFlash;
+        }
+
+        private void PlayHitSound(float Weight, bool Impact)
+        {
+            /* Heavier hits sound lower and louder. */
+            SoundPlayer.PlaySoundWithVariation(SoundType.HitSound, Parent.Position, 1.1f - .3f * Weight,
+                1f + .4f * Weight);
+            if (!Impact || Weight < .99f) return;
+            /* Criticals and kills add a low thump under the hit. */
+            SoundPlayer.PlaySound(SoundType.HitGround, Parent.Position, false, .7f + Utils.Rng.NextFloat() * .1f,
+                .8f);
+        }
+
+        /* Hit stop, camera shake and a burst of sparks, scaled by how heavy the hit was. */
+        private void Impact(IEntity Damager, float Weight, bool Killing)
+        {
+            var player = GameManager.Player;
+            if (Damager == player)
+            {
+                HitFeedback.HitStop(.045f + .06f * Weight + (Killing ? .03f : 0));
+                HitFeedback.Shake(.3f + .35f * Weight);
+            }
+            else if (Parent == player)
+            {
+                HitFeedback.HitStop(.04f);
+                HitFeedback.Shake(.45f);
+            }
+
+            var center = Parent.Position + Vector3.UnitY * Parent.Model.Height * .5f;
+            var away = Damager != null && Damager != Parent
+                ? Parent.Position - Damager.Position
+                : Vector3.UnitY;
+            away.Y = 0;
+            away = away.LengthSquared() > 1e-4f ? Vector3.Normalize(away) : Vector3.UnitX;
+            var size = Math.Max(1f, (Parent.Size.X + Parent.Size.Z) * .25f);
+            var particles = World.Particles;
+            if (particles == null) return;
+            particles.Shape = ParticleShape.Cone;
+            /* Mostly upwards in a wide cone, so the burst shows around the target instead of behind it. */
+            particles.Direction = Vector3.Normalize(away * .5f + Vector3.UnitY);
+            particles.ConeAngle = 65 * Mathf.Radian;
+            particles.ConeSpeed = .45f + .25f * Weight;
+            particles.Collides = false;
+            particles.GravityEffect = .35f;
+            particles.ParticleLifetime = .55f;
+            /* From the struck side, which faces the attacker. */
+            particles.Position = center - away * size * .4f;
+            particles.PositionErrorMargin = Vector3.One * size * .25f;
+            particles.Scale = Vector3.One * (.32f + .18f * Weight) * size;
+            particles.ScaleErrorMargin = Vector3.One * .1f * size;
+            particles.Grayscale = false;
+            particles.VariateUniformly = true;
+            /* Bright sparks: white, golden on criticals and kills, red when the player is hurt. */
+            particles.Color = Parent == player ? new Vector4(1f, .25f, .2f, 1)
+                : Weight > .99f ? new Vector4(1f, .85f, .3f, 1)
+                : new Vector4(1f, .97f, .9f, 1);
+            var count = 14 + (int)(14 * Weight) + (Killing ? 12 : 0);
+            for (var i = 0; i < count; ++i) particles.Emit();
         }
 
         public void Damage(float Amount, IEntity Damager, out float Exp, bool PlaySound, bool PushBack)
@@ -141,16 +202,18 @@ namespace Hedra.Components
             HasBeenAttacked = true;
             var isImmune = Immune; // || (Parent.IsStuck && !Parent.Model.Pause) || !AICanReach;
 
-            if (!Parent.IsStatic && PlaySound &&
-                (GameManager.Player.Position - Parent.Position).LengthSquared() < 80 * 80 && Amount >= 1f)
+            var asHuman = Damager as Humanoid;
+            var baseDamage = Damager != null
+                ? asHuman?.BaseDamageEquation
+                  ?? (Damager.SearchComponent<BasicAIComponent>() != null ? Damager.AttackDamage : Amount)
+                : Amount / 3f;
+            var dmgDiff = baseDamage > 0 ? Amount / baseDamage : 1f;
+            var critical = dmgDiff > 1.85f && !isImmune && !shouldMiss;
+            var killing = !isImmune && !shouldMiss && Parent.Health - Amount <= 0;
+            var nearby = (GameManager.Player.Position - Parent.Position).LengthSquared() < 80 * 80;
+            if (!Parent.IsStatic && PlaySound && nearby && Amount >= 1f)
             {
-                var asHuman = Damager as Humanoid;
-                var baseDamage = Damager != null
-                    ? asHuman?.BaseDamageEquation
-                      ?? (Damager.SearchComponent<BasicAIComponent>() != null ? Damager.AttackDamage : Amount)
-                    : Amount / 3f;
                 var color = Color.White;
-                var dmgDiff = Amount / baseDamage;
                 if (dmgDiff > 1.85f) color = Color.Gold;
                 if (dmgDiff > 2.25f) color = Color.Red;
                 if (isImmune || shouldMiss) color = Color.White;
@@ -163,27 +226,41 @@ namespace Hedra.Components
                     font, () => Parent.Position)
                 {
                     Vanish = true,
-                    VanishSpeed = 4
+                    VanishSpeed = 4,
+                    /* Numbers burst out large and arc away; bigger hits pop more. */
+                    Pop = isImmune || shouldMiss ? 1.2f : critical || killing ? 2.2f : 1.6f,
+                    Throw = new Vector3(Utils.Rng.NextFloat() * 2f - 1f, 0, Utils.Rng.NextFloat() * 2f - 1f) * 3f
+                            + Vector3.UnitY * 7f
                 };
                 _damageLabels.Add(dmgLabel);
             }
 
             Exp = 0;
 
+            var impact = PlaySound && nearby && !Parent.IsStatic && !HitFeedback.Suppressed && !shouldMiss &&
+                         !isImmune && Amount >= 1f;
+            /* 0 for a grazing hit, 1 for a critical or a kill. */
+            var weight = critical || killing ? 1f : Math.Clamp((dmgDiff - .5f) / 1.35f, 0f, .7f);
             if (PlaySound)
-                SoundPlayer.PlaySoundWithVariation(!shouldMiss ? SoundType.HitSound : SoundType.SlashSound,
-                    Parent.Position);
+            {
+                if (shouldMiss)
+                    SoundPlayer.PlaySoundWithVariation(SoundType.SlashSound, Parent.Position);
+                else
+                    PlayHitSound(weight, impact);
+            }
 
             if (shouldMiss || isImmune) return;
 
             TriggerTint(Amount / Parent.Health);
+            if (impact) Impact(Damager, weight, killing);
             Inflicted = Amount;
             Parent.Health = Math.Max(Parent.Health - Amount, 0);
             if (Damager != null && Damager != Parent && PushBack
                 && Parent.Size.LengthFast() < Damager.Size.LengthFast())
             {
                 var direction = (Damager.Position - Parent.Position).Normalized();
-                var factor = 0.5f;
+                /* The player's own hits knock enemies back harder, criticals hardest. */
+                var factor = Damager == GameManager.Player ? .8f + .4f * weight : 0.5f;
                 var averageSize = (Parent.Size.X + Parent.Size.Z) * .5f;
                 if (PushOnHit)
                     Parent.Physics.ApplyImpulse(-direction * factor * averageSize);

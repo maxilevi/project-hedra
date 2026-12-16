@@ -1,3 +1,4 @@
+using Hedra.Core;
 using Hedra.Engine.EntitySystem;
 using Hedra.Engine.Player;
 using Hedra.EntitySystem;
@@ -22,7 +23,9 @@ namespace Hedra.Components.Effects
 
         protected void Damage()
         {
-            Parent.Damage(TotalDamage / TotalTime, Damager, out var exp, out _, true, true, DamageType);
+            float exp;
+            using (HitFeedback.Suppress())
+                Parent.Damage(TotalDamage / TotalTime, Damager, out exp, out _, true, true, DamageType);
             if (Damager is Humanoid humanoid)
                 humanoid.XP += exp;
         }
