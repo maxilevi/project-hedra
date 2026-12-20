@@ -61,7 +61,7 @@ void main()
         ? simple_apply_shadows(Coords, bias)
         : 1.0;
         float tex = CalculateNoiseTex(InNorm, base_vertex_position) * int(pass_ditherFogTextureShadows.z);
-        vec4 inputColor = vec4(linear_to_srbg(Color.xyz * ShadowVisibility * (pass_tint.rgb + pass_baseTint.rgb) * (tex + 1.0)), Color.w);
+        vec4 inputColor = vec4(grade(linear_to_srbg(Color.xyz * ShadowVisibility * (pass_tint.rgb + pass_baseTint.rgb) * (tex + 1.0))), Color.w);
 
         if (pass_ditherFogTextureShadows.y == int(1.0))
         {

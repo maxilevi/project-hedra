@@ -41,6 +41,18 @@ vec4 diffuse(vec3 unitToLight, vec3 unitNormal, vec3 FullLightColor) {
     1.0);
 }
 
+/* Daylight: a warm sun plus cool light from the sky above, dimmer from the ground below. Lit and shaded sides
+ * then differ in hue as well as brightness, which reads as more colourful than flat grey fill lights. */
+vec4 sun_diffuse(vec3 unitToLight, vec3 unitNormal, vec3 LColor)
+{
+    float day = smoothstep(0.25, 0.8, dot(LColor, vec3(0.2126, 0.7152, 0.0722)));
+    vec3 sunTint = mix(vec3(1.0), vec3(1.1, 1.0, 0.84), day);
+    vec3 fillTint = mix(vec3(1.0), vec3(0.78, 0.9, 1.15), day);
+    float sun = max(dot(unitNormal, unitToLight), Ambient);
+    float fill = mix(0.12, 0.24, unitNormal.y * 0.5 + 0.5);
+    return vec4(LColor * (sunTint * sun * 0.62 + fillTint * fill), 1.0);
+}
+
 vec3 calculate_lights(vec3 LightColor, vec3 Vertex, float radius_multiplier)
 {
     float average_color = (LightColor.r + LightColor.g + LightColor.b) * .33;

@@ -9,7 +9,8 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
         private Vector4 CloudyTop { get; } = Colors.FromArgb(255, 51, 60, 57);
         private Vector4 CloudyBot { get; } = Colors.FromArgb(255, 253, 251, 240);
         private Vector4 ClearTop { get; } = Colors.DeepSkyBlue;
-        private Vector4 ClearBot { get; } = Colors.FromArgb(255, 253, 251, 187);
+        /* A pale blue horizon, so distant terrain fades into air instead of cream. */
+        private Vector4 ClearBot { get; } = Colors.FromArgb(255, 208, 234, 250);
 
         public override Vector4 AfternoonTop(int Seed)
         {

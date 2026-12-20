@@ -256,7 +256,12 @@ namespace Hedra.Engine.EnvironmentSystem
                 LastDayFactor = dayFactor;
             }
 
-            var avgSkyColor = (Sky.TopColor * .5f + Sky.BotColor * .5f).Xyz() * .5f + Vector3.One * 0.5f * _intensity;
+            /* In daylight the light is neutral, warmed by the shaders; the sky's own hue only tints it at dusk and
+             * night. Taking the blue sky's hue at noon cast cyan over everything and dulled warm colours. */
+            var skyTint = (Sky.TopColor * .5f + Sky.BotColor * .5f).Xyz();
+            var skyGrey = new Vector3((skyTint.X + skyTint.Y + skyTint.Z) / 3f);
+            skyTint = Mathf.Lerp(skyTint, skyGrey, .8f * Math.Clamp(_intensity, 0f, 1f));
+            var avgSkyColor = skyTint * .5f + Vector3.One * 0.5f * _intensity;
             var newLightColor = Weather.IsRaining
                 ? avgSkyColor * Mathf.Clamp(dayFactor * 0.7f, _minLight, _maxLight)
                 : avgSkyColor * Mathf.Clamp(dayFactor * 1.0f, _minLight, _maxLight);

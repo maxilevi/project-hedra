@@ -134,7 +134,7 @@ vec3 CalculateColor()
 
     Ambient += Config - NoShadowsFlag < FlagEpsilon ? 0.25 : 0.0;
     vec4 Rim = rim(InputColor.rgb, LightColor, unitToCamera, unitNormal);
-    vec4 Diffuse = diffuse(unitToLight, unitNormal, LightColor);
+    vec4 Diffuse = sun_diffuse(unitToLight, unitNormal, LightColor);
     vec4 realColor = Rim + Diffuse * InputColor;
 
     return realColor.xyz;
