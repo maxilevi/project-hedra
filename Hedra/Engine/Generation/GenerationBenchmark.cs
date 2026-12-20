@@ -84,6 +84,15 @@ namespace Hedra.Engine.Generation
                 /* HEDRA_BENCHMARK_LIFT raises the frozen character, for screenshots over the terrain. */
                 if (float.TryParse(Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_LIFT"), out var lift))
                     _position += Vector3.UnitY * lift;
+                /* HEDRA_BENCHMARK_MOVE="x,z" moves it by that many units, to look at another place. */
+                var move = Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_MOVE")?.Split(',');
+                if (move?.Length == 2 && float.TryParse(move[0], out var moveX) && float.TryParse(move[1], out var moveZ))
+                {
+                    _position += new Vector3(moveX, 0, moveZ);
+                    /* Over the ground there, not the ground at the save. */
+                    _position.Y += World.GetRegion(_position).Generation.GetMaxHeight(_position.X, _position.Z) * Chunk.BlockSize -
+                                   LocalPlayer.Instance.Position.Y;
+                }
                 var center = World.ToChunkSpace(_position);
                 // Leave a two-chunk dependency border inside the unchanged loader radius.
                 var radius = Math.Max(1, GameSettings.ChunkLoaderRadius / 2 - 2);
@@ -98,6 +107,12 @@ namespace Hedra.Engine.Generation
             var player = LocalPlayer.Instance;
             player.Position = _position;
             player.Physics.UsePhysics = false;
+            /* HEDRA_BENCHMARK_PITCH tilts the camera, for screenshots of the landscape ahead. */
+            if (float.TryParse(Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_PITCH"), out var pitch))
+            {
+                player.View.Pitch = pitch;
+                player.View.TargetPitch = pitch;
+            }
             player.Physics.ResetVelocity();
             var ready = 0;
             var generated = 0;

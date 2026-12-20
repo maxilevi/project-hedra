@@ -92,6 +92,17 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
             AddSet(DensityMap, smallSet, F => F * -1.0f);
         }
 
+        public override void BuildHeightMap(FastNoiseSIMD Noise, float[][] HeightMap, BlockType[][] TypeMap,
+            int Width, float Scale, Vector2 Offset)
+        {
+            base.BuildHeightMap(Noise, HeightMap, TypeMap, Width, Scale, Offset);
+            /* The start menu's backdrop keeps the plain hills. */
+            if (GameManager.InStartMenu) return;
+            for (var i = 0; i < Width; ++i)
+            for (var j = 0; j < Width; ++j)
+                HeightMap[i][j] = TerrainStyles.Shape(HeightMap[i][j], Offset.X + i * Scale, Offset.Y + j * Scale);
+        }
+
         protected override void DoBuildHeightMap(FastNoiseSIMD Noise, float[][] HeightMap, BlockType[][] TypeMap,
             int Width, float Scale, Vector2 Offset)
         {
