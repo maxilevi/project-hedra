@@ -64,6 +64,17 @@ namespace Hedra.Engine.StructureSystem
                 DoBuild(Structure, rotation, translation, rng);
         }
 
+        public override VertexData BuildFarModel(Vector3 Position)
+        {
+            if (!ShowsFromAfar || Cache == null) return null;
+            var model = CacheManager.GetModel(Cache.Value).Clone();
+            /* The same rotation and colours Build gives the real structure, so nothing jumps when it loads. */
+            var rotation = Matrix4x4.CreateRotationY(Mathf.Radian * BuildRotationAngle(BuildRng(Position)));
+            var translation = Matrix4x4.CreateTranslation(Position + StructureOffset);
+            ApplyColors(model, World.BiomePool.GetAverageRegionColor(Position));
+            return model.Transform(Matrix4x4.CreateScale(StructureScale) * rotation * translation);
+        }
+
         protected virtual void ApplyColors(VertexData Model, RegionColor Colors)
         {
         }

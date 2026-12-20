@@ -32,6 +32,22 @@ namespace Hedra.Engine.StructureSystem.Overworld
 
         public override string DisplayName => Translations.Get("structure_giant_tree");
 
+        public override bool ShowsFromAfar => true;
+
+        public override VertexData BuildFarModel(Vector3 Position)
+        {
+            var region = World.BiomePool.GetRegion(Position);
+            var rng = BuildRng(Position);
+            var model = CacheManager.GetModel(CacheItem.GiantTree).Clone();
+            model.Transform(Matrix4x4.CreateScale(Vector3.One * 100f) *
+                            Matrix4x4.CreateRotationY(rng.NextFloat() * 360 * Mathf.Radian) *
+                            Matrix4x4.CreateTranslation(Position + Vector3.UnitY * 7f));
+            model.Color(AssetManager.ColorCode0, region.Colors.WoodColor);
+            model.Color(AssetManager.ColorCode1, region.Colors.LeavesColor);
+            model.Color(AssetManager.ColorCode2, region.Colors.LeavesColor * .8f);
+            return model;
+        }
+
         public override void Build(CollidableStructure Structure)
         {
             var position = Structure.Position;

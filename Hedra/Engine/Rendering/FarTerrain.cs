@@ -69,6 +69,16 @@ namespace Hedra.Engine.Rendering
             }
         }
 
+        public static int LandmarkCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var tile in Tiles.Values) count += tile.Landmarks;
+                return count;
+            }
+        }
+
         /* Loaded chunks cover a circle of this radius around the player; the far terrain is hidden inside it. */
         public static float InnerRadius
         {
@@ -149,6 +159,7 @@ namespace Hedra.Engine.Rendering
                     IntPtr.Zero);
                 indices.Unbind();
                 tile.Data.Unbind();
+                tile.DrawLandmarks();
             }
             StaticShader.SetUniform("InnerRadius", 0f);
         }
@@ -289,6 +300,7 @@ namespace Hedra.Engine.Rendering
             }
 
             var trees = FarTrees.Build(origin, size, Step, displayed, grass, vertexRegions);
+            var landmarks = FarLandmarks.Build(origin, TileSize);
             /* Skirt vertices: the edge vertices again, lowered, after the grid. */
             Array.Resize(ref vertices, size * size + Perimeter);
             Array.Resize(ref colors, size * size + Perimeter);
@@ -309,8 +321,9 @@ namespace Hedra.Engine.Rendering
                 Colors = colors,
                 Normals = normals,
                 Trees = trees,
+                Landmarks = landmarks,
                 Min = new Vector3(origin.X, minY - SkirtDepth, origin.Y),
-                Max = new Vector3(origin.X + TileSize, Math.Max(maxY, trees.MaxY + (trees.MaxY - minY) * (FarTrees.LodScale(2) - 1)), origin.Y + TileSize)
+                Max = new Vector3(origin.X + TileSize, Math.Max(Math.Max(maxY, trees.MaxY + (trees.MaxY - minY) * (FarTrees.LodScale(2) - 1)), landmarks.IsEmpty ? maxY : landmarks.MaxY), origin.Y + TileSize)
             };
         }
 
@@ -404,6 +417,7 @@ namespace Hedra.Engine.Rendering
             public Vector4[] Colors;
             public Vector3[] Normals;
             public FarTrees.Instances Trees;
+            public FarLandmarks.Mesh Landmarks;
             public Vector3 Min;
             public Vector3 Max;
         }
@@ -425,6 +439,20 @@ namespace Hedra.Engine.Rendering
                 Data = new VAO<Vector3, Vector4, Vector3>(_vertices, _colors, _normals);
                 Min = Source.Min;
                 Max = Source.Max;
+                Landmarks = Source.Landmarks.Count;
+                if (!Source.Landmarks.IsEmpty)
+                {
+                    var landmarks = Source.Landmarks;
+                    _landmarkVertices = new VBO<Vector3>(landmarks.Vertices, landmarks.Vertices.Length * HedraSize.Vector3,
+                        VertexAttribPointerType.Float);
+                    _landmarkColors = new VBO<Vector4>(landmarks.Colors, landmarks.Colors.Length * HedraSize.Vector4,
+                        VertexAttribPointerType.Float);
+                    _landmarkNormals = new VBO<Vector3>(landmarks.Normals, landmarks.Normals.Length * HedraSize.Vector3,
+                        VertexAttribPointerType.Float);
+                    _landmarkIndices = new VBO<uint>(landmarks.Indices, landmarks.Indices.Length * sizeof(uint),
+                        VertexAttribPointerType.UnsignedInt, BufferTarget.ElementArrayBuffer);
+                    _landmarkData = new VAO<Vector3, Vector4, Vector3>(_landmarkVertices, _landmarkColors, _landmarkNormals);
+                }
                 Trees = Source.Trees.Count;
                 if (Trees == 0) return;
                 _treeGround = new VBO<Vector4>(Source.Trees.Ground, Trees * HedraSize.Vector4, VertexAttribPointerType.Float);
@@ -439,6 +467,24 @@ namespace Hedra.Engine.Rendering
             private readonly VAO<Vector3, Vector4, Vector3> _treeData;
 
             public int Trees { get; }
+            public int Landmarks { get; }
+
+            private readonly VBO<Vector3> _landmarkVertices;
+            private readonly VBO<Vector4> _landmarkColors;
+            private readonly VBO<Vector3> _landmarkNormals;
+            private readonly VBO<uint> _landmarkIndices;
+            private readonly VAO<Vector3, Vector4, Vector3> _landmarkData;
+
+            public void DrawLandmarks()
+            {
+                if (_landmarkData == null) return;
+                _landmarkData.Bind();
+                _landmarkIndices.Bind();
+                Renderer.DrawElements(PrimitiveType.Triangles, _landmarkIndices.Count, DrawElementsType.UnsignedInt,
+                    IntPtr.Zero);
+                _landmarkIndices.Unbind();
+                _landmarkData.Unbind();
+            }
 
             public void DrawTrees(int Lod)
             {
@@ -459,6 +505,11 @@ namespace Hedra.Engine.Rendering
                 _colors.Dispose();
                 _normals.Dispose();
                 _treeData?.Dispose();
+                _landmarkData?.Dispose();
+                _landmarkVertices?.Dispose();
+                _landmarkColors?.Dispose();
+                _landmarkNormals?.Dispose();
+                _landmarkIndices?.Dispose();
                 _treeGround?.Dispose();
                 _treeLeaf?.Dispose();
                 _treeWood?.Dispose();

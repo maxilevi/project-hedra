@@ -43,6 +43,23 @@ namespace Hedra.Engine.StructureSystem
             return collidable;
         }
 
+        /// <summary>Whether far terrain draws a stand-in of this structure, for those big enough to be landmarks.</summary>
+        public virtual bool ShowsFromAfar => false;
+
+        /// <summary>
+        ///     The structure's model as built at Position (its centre on the ground), in world space, for far terrain
+        ///     to draw until the real one loads; null when it has none.
+        /// </summary>
+        public virtual VertexData BuildFarModel(Vector3 Position)
+        {
+            return null;
+        }
+
+        protected static Random BuildRng(Vector3 Position)
+        {
+            return new Random(Unique.GenerateSeed(Position.Xz()) ^ 0x5bd1e995);
+        }
+
         protected static Random BuildRng(CollidableStructure Structure)
         {
             /* The old (x / 11) * (z / 13) seed was 0 on both axes, symmetric, and overflowed far from the origin. */

@@ -16,6 +16,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
     public class GarrisonDesign : SimpleStructureDesign<Garrison>
     {
         public override int PlateauRadius => 384;
+        public override bool ShowsFromAfar => true;
         public override VertexData Icon => CacheManager.GetModel(CacheItem.GarrisonIcon);
         public override bool CanSpawnInside => false;
         public override int StructureChance => StructureGrid.GarrisonChance;
