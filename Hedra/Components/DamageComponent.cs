@@ -129,9 +129,9 @@ namespace Hedra.Components
         private void Impact(IEntity Damager, float Weight, bool Killing)
         {
             var player = GameManager.Player;
+            /* Only being hit freezes time: freezing on every hit the player lands made combat feel laggy. */
             if (Damager == player)
             {
-                HitFeedback.HitStop(.045f + .06f * Weight + (Killing ? .03f : 0));
                 HitFeedback.Shake(.3f + .35f * Weight);
             }
             else if (Parent == player)
