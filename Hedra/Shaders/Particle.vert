@@ -17,6 +17,7 @@ out vec4 pass_botColor;
 out vec4 pass_topColor;
 
 uniform vec3 PlayerPosition;
+uniform float Emissive;
 layout(std140) uniform FogSettings {
     vec4 U_BotColor;
     vec4 U_TopColor;
@@ -49,6 +50,6 @@ void main()
     Ambient = 0.75;
     vec3 Diffuse = diffuse(unitToLight, unitNormal, real_light_color).xyz;
 
-    Color = (vec4(Diffuse, 1.0) * v_Color);
+    Color = mix(vec4(Diffuse, 1.0) * v_Color, v_Color, Emissive);
 }
 

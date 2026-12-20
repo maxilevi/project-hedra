@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Hedra.Core;
+using Hedra.Engine.EnvironmentSystem;
 using Hedra.Engine.Generation;
 using Hedra.Engine.Generation.ChunkSystem;
 using Hedra.Engine.IO;
@@ -221,6 +222,7 @@ namespace Hedra.Engine.Rendering
             StaticShader.SetUniform("Dither", 0);
             StaticShader.SetUniform("InnerRadius", 0f);
             StaticShader.SetUniform("BakedOffset", BakedOffset);
+            StaticShader.SetUniform("CloudShadow", GameManager.InStartMenu ? 0f : .3f * Mathf.Clamp((SkyManager.LastDayFactor - .35f) / .35f, 0, 1));
             StaticShader.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,
                 GameSettings.Quality ? 1.0f : 0.0f,
