@@ -8,11 +8,11 @@ layout(location = 0)in vec3 InVertex;
 layout(location = 1)in vec4 InColor;
 layout(location = 2)in vec3 InNormal;
 /* Far trees: one shared unit tree mesh drawn per instance. InColor of the mesh holds the vertex's part in b
- * (0 trunk, 1 conifer cone, 2 broadleaf crown) and a shade in g; per instance: */
+ * (0.0 trunk, 1.0 conifer cone, 2.0 broadleaf crown) and a shade in g; per instance: */
 layout(location = 3)in vec4 InGround; /* xyz base of the trunk, w tree height */
 layout(location = 4)in vec4 InLeaf; /* rgb leaf colour, a rotation around y */
 layout(location = 5)in vec4 InWood; /* rgb wood colour, a = crown radius (fraction of height) + 10 * shape */
-uniform float TreeScale; /* > 1 for far tiles that draw only some of their trees */
+uniform float TreeScale; /* above 1.0 for far tiles that draw only some of their trees */
 
 float Config;
 out vec4 raw_color;
@@ -88,7 +88,7 @@ void main()
     float shape = floor(InWood.a / 10.0);
     float crown = InWood.a - shape * 10.0;
     float part = InColor.b;
-    /* Bare trees (shape 0) are only a trunk; the others keep the trunk and their own crown. */
+    /* Bare trees (shape 0.0) are only a trunk; the others keep the trunk and their own crown. */
     float keep = part < 0.5 ? 1.0 : (abs(part - shape) < 0.5 ? 1.0 : 0.0);
     /* Trunk height and radius as fractions of the tree height, by shape. */
     float trunkTop = shape < 0.5 ? 0.85 : (shape < 1.5 ? 0.25 : 0.5);
@@ -102,7 +102,7 @@ void main()
     float s = sin(InLeaf.a);
     mat3 rotation = mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c);
     vec3 tree_vertex = InGround.xyz + rotation * (InVertex * size);
-    vec3 tree_normal = normalize(rotation * (InNormal / max(size, vec3(1e-4))));
+    vec3 tree_normal = normalize(rotation * (InNormal / max(size, vec3(0.0001))));
     vec3 tree_color = (part < 0.5 ? InWood.rgb : InLeaf.rgb) * InColor.g;
 
     vec4 linear_color = srgb_to_linear(vec4(tree_color, 0.0));
