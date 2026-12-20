@@ -43,8 +43,10 @@ namespace Hedra.Engine.StructureSystem
         public const int GarrisonChance = 15;
         public const int GnollFortressChance = 15;
         public const int WellChance = 5;
-        public const int CampfireChance = 5;
-        public const int ObeliskChance = 5;
+        public const int CampfireChance = 3;
+        public const int ObeliskChance = 8;
+        public const int TreasureChance = 2;
+        public const int StandingStonesChance = 3;
         public const int GazeboChance = 5;
         public const int CottageWithFarmChance = 10;
         public const int SolitaryFisherman = 10;
@@ -80,6 +82,27 @@ namespace Hedra.Engine.StructureSystem
             return false;
         }
         
+        /* One spot every 4 chunks on each axis (512 units), 60% kept: walking a few hundred units always passes
+         * one, while big and small structures keep their own spots and the land around them. */
+        private static bool IsMinor(Vector2 Position, RandomDistribution Distribution, out int Seed)
+        {
+            Seed = 0;
+            var x = (int)MathF.Floor(Position.X / Chunk.Width);
+            var z = (int)MathF.Floor(Position.Y / Chunk.Width);
+            if ((x % 4 + 4) % 4 != 1 || (z % 4 + 4) % 4 != 3) return false;
+            Seed = Unique.GetSeed(Position) ^ 0x2f6b1c3;
+            Distribution.Seed = Seed;
+            if (Distribution.Next(0, 10) >= 6) return false;
+            for (var nx = -6; nx <= 6; ++nx)
+            for (var nz = -6; nz <= 6; ++nz)
+            {
+                var neighbour = Position + new Vector2(nx, nz) * Chunk.Width;
+                if (IsBig(neighbour, Distribution, out _)) return false;
+                if (Math.Abs(nx) <= 3 && Math.Abs(nz) <= 3 && IsSmall(neighbour, Distribution, out _)) return false;
+            }
+            return true;
+        }
+
         private static bool HasBigNeighbours(Vector2 Position, RandomDistribution Distribution)
         {
             const int size = 10 * Chunk.Width;
@@ -114,8 +137,9 @@ namespace Hedra.Engine.StructureSystem
 
             var designs = Designs.Where(S => !S.IsFixed);
             
-            var namedStructures = designs.Where(S => S.Icon != null);
-            var unnamedStructures = designs.Where(S => S.Icon == null);
+            var namedStructures = designs.Where(S => S.Icon != null && !S.IsMinor);
+            var unnamedStructures = designs.Where(S => S.Icon == null && !S.IsMinor);
+            var minorStructures = designs.Where(S => S.IsMinor);
             var randomDistribution = new RandomDistribution();
 
             var isBig = IsBig(Position, randomDistribution, out var seedBig);
@@ -131,6 +155,12 @@ namespace Hedra.Engine.StructureSystem
             {
                 randomDistribution.Seed = seedBig;
                 return SelectDesignWeighted(randomDistribution, namedStructures);
+            }
+
+            if (!isSmall && IsMinor(Position, randomDistribution, out var seedMinor) && minorStructures.Any())
+            {
+                randomDistribution.Seed = seedMinor;
+                return SelectDesignWeighted(randomDistribution, minorStructures);
             }
 
             return null;

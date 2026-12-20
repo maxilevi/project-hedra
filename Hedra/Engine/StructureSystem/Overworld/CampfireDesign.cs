@@ -20,6 +20,8 @@ namespace Hedra.Engine.StructureSystem.Overworld
         public override int PlateauRadius { get; } = 80;
         public override VertexData Icon => null;
         public override bool CanSpawnInside => false;
+        /* A lone bandit by a fire: a small encounter on the minor grid. Subclasses with quests stay on the small one. */
+        public override bool IsMinor => GetType() == typeof(CampfireDesign);
 
         public override void Build(CollidableStructure Structure)
         {

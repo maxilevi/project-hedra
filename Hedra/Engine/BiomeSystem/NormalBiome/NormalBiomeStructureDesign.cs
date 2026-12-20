@@ -21,6 +21,8 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
             AddDesign(new TravellingMerchantDesign());
             AddDesign(new ObeliskDesign());
             AddDesign(new CampfireDesign());
+            AddDesign(new TreasureDesign());
+            AddDesign(new StandingStonesDesign());
             AddDesign(new CampfireWithQuestDesign());
             AddDesign(new BanditCampDesign());
             AddDesign(new WellDesign());
