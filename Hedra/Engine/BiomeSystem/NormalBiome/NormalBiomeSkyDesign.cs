@@ -33,12 +33,12 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
 
         public override Vector4 SunriseTop(int Seed)
         {
-            return Colors.FromHtml("#8f8da1");
+            return Colors.FromHtml("#7f8ad8");
         }
 
         public override Vector4 SunriseBot(int Seed)
         {
-            return Colors.FromHtml("#ebdde1");
+            return Colors.FromHtml("#ffd0b4");
         }
 
         public override Vector4 MiddayTop(int Seed)
