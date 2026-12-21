@@ -4,7 +4,7 @@
   "FirstSpecializationTree": "Berserker",
   "SecondSpecializationTree": "Paladin",
   "Logo": "$DataFile$/Assets/UI/WarriorLogo.png",
-  "BaseSpeed": 1.5,
+  "BaseSpeed": 1.72,
   "StartingItems": [
     {
       "Name": "CommonBronzeSword",
@@ -15,7 +15,7 @@
   "AttackResistance": 1.15,
   "MaxStamina": 100.0,
   "BaseDamage": 8.0,
-  "AttackingSpeedModifier": 0.4,
+  "AttackingSpeedModifier": 0.8,
   "BaseHealthPerLevel": 17.0,
   "BaseHealth": 148.0,
   "BaseManaPerLevel": 15,

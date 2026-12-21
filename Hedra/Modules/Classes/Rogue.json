@@ -4,7 +4,7 @@
   "FirstSpecializationTree": "Assassin",
   "SecondSpecializationTree": "Ninja",
   "Logo": "$DataFile$/Assets/UI/RogueLogo.png",
-  "BaseSpeed": 1.55,
+  "BaseSpeed": 1.78,
   "StartingItems": [
     {
       "Name": "CommonBronzeDoubleBlades",
@@ -15,7 +15,7 @@
   "AttackResistance": 1.125,
   "MaxStamina": 125.0,
   "BaseDamage": 8.0,
-  "AttackingSpeedModifier": 0.6,
+  "AttackingSpeedModifier": 0.85,
   "BaseHealthPerLevel": 16.0,
   "BaseHealth": 127.0,
   "BaseManaPerLevel": 8.5,
