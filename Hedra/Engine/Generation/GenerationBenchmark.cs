@@ -90,7 +90,7 @@ namespace Hedra.Engine.Generation
                 {
                     _position += new Vector3(moveX, 0, moveZ);
                     /* Over the ground there, not the ground at the save. */
-                    _position.Y += World.GetRegion(_position).Generation.GetMaxHeight(_position.X, _position.Z) -
+                    _position.Y += World.GetRegion(_position).Generation.GetMaxHeight(_position.X, _position.Z) * Chunk.BlockSize -
                                    LocalPlayer.Instance.Position.Y;
                 }
                 var center = World.ToChunkSpace(_position);
