@@ -46,7 +46,7 @@ namespace Hedra.Engine.Rendering
                 if (design == null || !design.ShowsFromAfar) continue;
                 distribution.Seed = StructureDesign.BuildRngSeed(offset.Xz());
                 var target = StructureDesign.BuildTargetPosition(offset.Xz(), distribution);
-                target.Y = region.Generation.GetMaxHeight(target.X, target.Z);
+                target.Y = (region.Generation.GetMaxHeight(target.X, target.Z) + 1) * Chunk.BlockSize;
                 var model = design.BuildFarModel(target);
                 if (model == null || model.IsEmpty) continue;
                 if (merged == null) merged = model;
