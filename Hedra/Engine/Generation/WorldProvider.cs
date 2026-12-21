@@ -478,7 +478,7 @@ namespace Hedra.Engine.Generation
                 _cachedChunkVersion = version;
             }
             // Mix chunk coordinates, rather than the aligned offsets whose low bits are zero.
-            var slot = unchecked(((OffsetX >> 7) * 73856093 ^ (OffsetZ >> 7) * 19349663) & 63);
+            var slot = unchecked(((OffsetX >> Chunk.WidthShift) * 73856093 ^ (OffsetZ >> Chunk.WidthShift) * 19349663) & 63);
             ref var entry = ref _cachedChunks[slot];
             if (entry.Offset == offset && entry.Chunk != null && !entry.Chunk.Disposed) return entry.Chunk;
             Chunk chunk;
@@ -512,7 +512,7 @@ namespace Hedra.Engine.Generation
         public Vector2 ToChunkSpace(Vector3 Vec3)
         {
             /* Floor, not truncate: (int)-0.5f is 0, which would put x in (-1, 0) in chunk 0 instead of chunk -128 */
-            return new Vector2(((int)MathF.Floor(Vec3.X) >> 7) << 7, ((int)MathF.Floor(Vec3.Z) >> 7) << 7);
+            return new Vector2(((int)MathF.Floor(Vec3.X) >> Chunk.WidthShift) << Chunk.WidthShift, ((int)MathF.Floor(Vec3.Z) >> Chunk.WidthShift) << Chunk.WidthShift);
         }
 
         public Chunk GetChunkAt(Vector3 Coordinates)

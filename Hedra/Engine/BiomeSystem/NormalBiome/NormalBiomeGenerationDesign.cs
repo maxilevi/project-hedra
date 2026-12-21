@@ -69,7 +69,7 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
                     F => (F - new Vector<float>(0.25f)).Clamp01() * 2),
                 size
             );
-            AddSet(DensityMap, set1, F => ((F - new Vector<float>(0.015f)) * 2.5f).Clamp01() * 32.0f * Chunk.BlockSize);
+            AddSet(DensityMap, set1, F => ((F - new Vector<float>(0.015f)) * 2.5f).Clamp01() * 32.0f * 8f);
 
             var set = Noise.GetPerlinFractalSetWithFrequency(offset, size, scale, 0.00025f);
             set = MultiplySets(
@@ -82,14 +82,14 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
                     F => F.Clamp01() * 3f),
                 size
             );
-            AddSet(DensityMap, set, F => F.Clamp01() * 256.0f * Chunk.BlockSize);
+            AddSet(DensityMap, set, F => F.Clamp01() * 256.0f * 8f);
 
             /* Small set, generate high frequency noise to avoid making the terrain smooth */
             var smallSet = MultiplySets(
                 Noise.GetSimplexSetWithFrequency(offset, size, scale, 0.2f),
                 Noise.GetSimplexSetWithFrequency(offset, size, scale, 0.075f)
             );
-            AddSet(DensityMap, smallSet, F => F * -1.0f);
+            AddSet(DensityMap, smallSet, F => F * -2.0f);
         }
 
         protected override void DoBuildHeightMap(FastNoiseSIMD Noise, float[][] HeightMap, BlockType[][] TypeMap,
@@ -97,15 +97,15 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
         {
             var baseSet = Noise.GetPerlinSetWithFrequency(Offset, new Vector2(Width, Width), new Vector2(Scale, Scale),
                 0.000025f);
-            AddSet(HeightMap, baseSet, F => (F + 0.25f).Clamp01() * 32.0f);
+            AddSet(HeightMap, baseSet, F => (F + 0.25f).Clamp01() * 64.0f);
 
             var bigMountain =
                 Noise.GetPerlinSetWithFrequency(Offset, new Vector2(Width, Width), new Vector2(Scale, Scale), 0.0005f);
-            AddSet(HeightMap, bigMountain, F => F.Clamp01() * 128.0f);
+            AddSet(HeightMap, bigMountain, F => F.Clamp01() * 256.0f);
 
             var lakeSet = Noise.GetPerlinSetWithFrequency(Offset, new Vector2(Width, Width), new Vector2(Scale, Scale),
                 0.00055f);
-            AddSet(HeightMap, lakeSet, F => (F - 0.2f).Clamp01() * -80.0f);
+            AddSet(HeightMap, lakeSet, F => (F - 0.2f).Clamp01() * -160.0f);
 
             if (!GameManager.InStartMenu)
             {
@@ -118,7 +118,7 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
                         Noise.GetSimplexSetWithFrequency(Offset, new Vector2(Width, Width), new Vector2(Scale, Scale),
                             0.00075f), F => F)
                 );
-                AddSet(HeightMap, sparseLakeSet, F => F.Clamp01() * -128.0f);
+                AddSet(HeightMap, sparseLakeSet, F => F.Clamp01() * -256.0f);
             }
 
             AddConstant(HeightMap, BiomePool.SeaLevel);

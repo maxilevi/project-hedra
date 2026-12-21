@@ -8,8 +8,8 @@ namespace Hedra.Engine.BiomeSystem
 {
     public abstract class BaseBiomeGenerationDesign : BiomeGenerationDesign
     {
-        public const int RiverDepth = 4;
-        public const float PathDepth = 2.5f;
+        public const int RiverDepth = 8;
+        public const float PathDepth = 5f;
         public const int PathBorder = 64;
 
         protected override void DoBuildRiverMap(FastNoiseSIMD Noise, float[][] RiverMap, int Width, float Scale,
@@ -66,7 +66,7 @@ namespace Hedra.Engine.BiomeSystem
             OperateSets(set1, set2, (F1, F2) => F1 + F2);
             OperateSets(set1, set3, (F1, F2) => F1 + F2);
             OperateSets(set1, set4, (F1, F2) => F1 + F2);
-            AddSet(RiverMap, set1, F => Math.Min(RiverDepth, Math.Max(0, F) * 4f));
+            AddSet(RiverMap, set1, F => Math.Min(RiverDepth, Math.Max(0, F) * 8f));
         }
 
         protected override void DoBuildPathMap(FastNoiseSIMD Noise, float[][] PathMap, int Width, float Scale,
@@ -77,7 +77,7 @@ namespace Hedra.Engine.BiomeSystem
             set1 = TransformSet(set1, BindRiverTransformFunction(PathBorder));
 
             /* Try to avoid increase this otherwise mountains with paths will look very sharp */
-            AddSet(PathMap, set1, F => Math.Min(PathDepth, Math.Max(0, F) * 5f));
+            AddSet(PathMap, set1, F => Math.Min(PathDepth, Math.Max(0, F) * 10f));
         }
     }
 }

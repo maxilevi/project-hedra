@@ -33,9 +33,10 @@ namespace Hedra.Engine.Generation.ChunkSystem
 {
     public class Chunk : IDisposable, IPositionable
     {
-        public const float BlockSize = 4.0f;
+        public const float BlockSize = 2.0f;
         public const int Height = 256;
-        public const int Width = 128;
+        public const int Width = 64;
+        public const int WidthShift = 6;
         public const int BoundsX = (int)(Width / BlockSize);
         public const int BoundsY = Height;
         public const int BoundsZ = (int)(Width / BlockSize);
