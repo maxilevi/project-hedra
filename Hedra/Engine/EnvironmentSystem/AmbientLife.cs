@@ -1,9 +1,9 @@
 using System;
 using System.Numerics;
 using Hedra.Core;
-using Hedra.Engine.BiomeSystem;
 using Hedra.Engine.Game;
 using Hedra.Engine.Generation;
+using Hedra.Engine.Generation.ChunkSystem;
 using Hedra.Engine.PhysicsSystem;
 using Hedra.Engine.Rendering.Particles;
 using Hedra.Game;
@@ -113,7 +113,11 @@ namespace Hedra.Engine.EnvironmentSystem
             var z = Center.Z + MathF.Sin(angle) * distance;
             var height = Physics.HeightAtPosition(x, z);
             Ground = new Vector3(x, height, z);
-            return height > BiomePool.SeaLevel + 1 && World.GetChunkAt(Ground) != null;
+            var chunk = World.GetChunkAt(Ground);
+            if (chunk == null || !chunk.BuildedWithStructures) return false;
+            if (!chunk.HasWater) return true;
+            var block = World.ToBlockSpace(Ground);
+            return height > (chunk.GetHighestWaterY((int)block.X, (int)block.Z) + 1) * Chunk.BlockSize;
         }
 
         public void Dispose()
