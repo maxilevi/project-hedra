@@ -23,13 +23,13 @@ namespace Hedra.Engine.BiomeSystem
     /// </summary>
     public class BiomePool : IBiomePool
     {
-        public const int SeaLevel = 16;
+        public const int SeaLevel = 8;
         public const float PathHeight = RiverWaterLevel;
-        public const float RiverMaxHeight = RiverWaterLevel - 1;
-        public const float RiverMinHeight = SeaLevel - 4;
-        public const float RiverMinClipDistance = RiverFloorLevel - 2;
-        public const float RiverSeaFloorMax = RiverWaterLevel + 2;
-        public const float RiverWaterLevel = 26.5f;
+        public const float RiverMaxHeight = RiverWaterLevel - .5f;
+        public const float RiverMinHeight = SeaLevel - 2;
+        public const float RiverMinClipDistance = RiverFloorLevel - 1;
+        public const float RiverSeaFloorMax = RiverWaterLevel + 1;
+        public const float RiverWaterLevel = 13.25f;
         public const float RiverFloorLevel = RiverWaterLevel - BaseBiomeGenerationDesign.RiverDepth;
         public const int MaxRegionsPerBiome = 8;
         public const float RiverSeaFloorMin = RiverFloorLevel - BaseBiomeGenerationDesign.RiverDepth - 2 - 100;

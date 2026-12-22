@@ -29,8 +29,8 @@ namespace Hedra.Engine.BiomeSystem
     {
         private const float Scale = 1f;
         private const int noise2DScaleWidth = 1;
-        private const int noise3DScaleWidth = 2;
-        private const int noise3DScaleHeight = 8;
+        private const int noise3DScaleWidth = 1;
+        private const int noise3DScaleHeight = 4;
         private const int OutOfChunkBorderSize = 2;
 
         public LandscapeGenerator(Chunk Parent) : base(Parent)
@@ -314,7 +314,7 @@ namespace Hedra.Engine.BiomeSystem
 
         private static float CalculatePathDensity(float path, float y)
         {
-            return Mathf.Lerp(0, path, Mathf.Clamp((y - BiomePool.SeaLevel) / 2f, 0f, 1f));
+            return Mathf.Lerp(0, path, Mathf.Clamp((float)(y - BiomePool.SeaLevel), 0f, 1f));
         }
 
         private unsafe void VerifyBlocks(Block[] Actual, float[][] PathMap, int Depth, bool HasWater,
@@ -352,10 +352,10 @@ namespace Hedra.Engine.BiomeSystem
             ref float riverMultiplier)
         {
             var falloff = river / BaseBiomeGenerationDesign.RiverDepth * riverMultiplier;
-            var density = 16f + smallFrequency * 16f;
-            var lerpValue = Mathf.Clamp((y - BiomePool.RiverMaxHeight) / 8f, 0f, 1f);
+            var density = 8f + smallFrequency * 16f;
+            var lerpValue = Mathf.Clamp((y - BiomePool.RiverMaxHeight) / 4f, 0f, 1f);
             density = Mathf.Lerp(density, 0, lerpValue * lerpValue);
-            var bottomLerpValue = Mathf.Clamp((y - BiomePool.RiverMinHeight) / 8f, 0f, 1f);
+            var bottomLerpValue = Mathf.Clamp((y - BiomePool.RiverMinHeight) / 4f, 0f, 1f);
             density = Mathf.Lerp(0, density, bottomLerpValue * bottomLerpValue);
             return density * falloff;
         }
@@ -390,7 +390,7 @@ namespace Hedra.Engine.BiomeSystem
             }
             else
                 foreach (var landform in Landforms) sum += landform.Apply(Position);
-            return (float)sum;
+            return (float)sum * .5f;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -398,11 +398,11 @@ namespace Hedra.Engine.BiomeSystem
         {
             double sum = 0;
             for (var i = 0; i < Landforms.Length; i++) sum += Landforms[i].Apply(Position);
-            return (float)sum;
+            return (float)sum * .5f;
         }
 
         private static float HandleLandformsReference(Vector2 Position, Landform[] Landforms) =>
-            Landforms.Sum(landform => landform.Apply(Position));
+            Landforms.Sum(landform => landform.Apply(Position)) * .5f;
 
         private static void HandleStructures(Vector2 position, List<IGroundwork> groundworks,
             out IGroundwork[] blockGroundworks, ref float height, ref float riverMultiplier)
@@ -421,7 +421,7 @@ namespace Hedra.Engine.BiomeSystem
                         groundwork.BonusHeight,
                         groundwork.BonusHeight * groundwork.Density(position)
                     );
-                height += bonusHeight;
+                height += bonusHeight * .5f;
             }
 
             var pathGroundwork = blockGroundworks.FirstOrDefault(P => P.IsPath);
@@ -850,20 +850,22 @@ namespace Hedra.Engine.BiomeSystem
                 World.WorldBuilding.Groundworks, Array.Empty<BasePlateau>());
             var groundworks = candidates.PlantGroundworks;
             var hasWater = Parent.HasWater;
-            for (var x = 0; x < Chunk.BoundsX; x++)
-            for (var z = 0; z < Chunk.BoundsZ; z++)
+            for (var halfX = 0; halfX < Chunk.BoundsX * 2; halfX++)
+            for (var halfZ = 0; halfZ < Chunk.BoundsZ * 2; halfZ++)
             {
+                var x = halfX / 2;
+                var z = halfZ / 2;
                 LoopGroundworks(x, z, groundworks, out var noPlantsGroundwork);
                 if (noPlantsGroundwork) continue;
                 var groundY = Parent.GetHighestY(x, z);
                 var waterY = hasWater ? Parent.GetHighestWaterY(x, z) : 0;
-                candidates.StructureExclusions(new Vector2(OffsetX + x * Chunk.BlockSize, OffsetZ + z * Chunk.BlockSize),
+                candidates.StructureExclusions(new Vector2(OffsetX + halfX * 4f, OffsetZ + halfZ * 4f),
                     out var noWeedZone, out _);
 
                 void Sample(int Y, bool IsWaterPlacement)
                 {
-                    var samplingPosition = new Vector3(Parent.OffsetX + x * Chunk.BlockSize, Y - 1,
-                        Parent.OffsetZ + z * Chunk.BlockSize);
+                    var samplingPosition = new Vector3(Parent.OffsetX + halfX * 4f, Y - 1,
+                        Parent.OffsetZ + halfZ * 4f);
                     var region = Cache.GetRegion(samplingPosition);
                     DoEnvironmentPlacements(allocator, samplingPosition, noWeedZone, region, IsWaterPlacement, appearances,
                         LodAffected);
@@ -883,16 +885,18 @@ namespace Hedra.Engine.BiomeSystem
             var plateaus = candidates.TreePlateaus;
             var groundworks = candidates.TreeGroundworks;
             var treeSpacing = new TreeGenerator.SpacingHistory();
-            for (var _x = 0; _x < Chunk.BoundsX; _x++)
-            for (var _z = 0; _z < Chunk.BoundsZ; _z++)
+            for (var halfX = 0; halfX < Chunk.BoundsX * 2; halfX++)
+            for (var halfZ = 0; halfZ < Chunk.BoundsZ * 2; halfZ++)
             {
+                var _x = halfX / 2;
+                var _z = halfZ / 2;
                 var x = _x;
                 var z = _z;
                 var y = Parent.GetHighestY(x, z);
                 var block = Parent.GetBlockAt(x, y, z);
 
                 if (block.Type != BlockType.Grass) continue;
-                candidates.StructureExclusions(new Vector2(OffsetX + x * Chunk.BlockSize, OffsetZ + z * Chunk.BlockSize),
+                candidates.StructureExclusions(new Vector2(OffsetX + halfX * 4f, OffsetZ + halfZ * 4f),
                     out _, out var noTreesZone);
                 LoopPlateaus(_x, _z, plateaus, out var noTreesPlateau);
                 LoopGroundworks(_x, _z, groundworks, out var noTreesGroundwork);
@@ -901,20 +905,20 @@ namespace Hedra.Engine.BiomeSystem
                 {
                     //Is menu, force a platform
                     if ((MenuBackground.DefaultPosition.Xz() - new Vector2(
-                        Parent.OffsetX + x * Chunk.BlockSize,
-                        Parent.OffsetZ + z * Chunk.BlockSize)).LengthSquared() < 32 * 32) continue;
+                        Parent.OffsetX + halfX * 4f,
+                        Parent.OffsetZ + halfZ * 4f)).LengthSquared() < 32 * 32) continue;
                     if ((MenuBackground.CreatorPosition.Xz() - new Vector2(
-                        Parent.OffsetX + x * Chunk.BlockSize,
-                        Parent.OffsetZ + z * Chunk.BlockSize)).LengthSquared() < 32 * 32) continue;
+                        Parent.OffsetX + halfX * 4f,
+                        Parent.OffsetZ + halfZ * 4f)).LengthSquared() < 32 * 32) continue;
                     if ((MenuBackground.CampfirePosition.Xz() - new Vector2(
-                        Parent.OffsetX + x * Chunk.BlockSize,
-                        Parent.OffsetZ + z * Chunk.BlockSize)).LengthSquared() < 48 * 48) continue;
+                        Parent.OffsetX + halfX * 4f,
+                        Parent.OffsetZ + halfZ * 4f)).LengthSquared() < 48 * 48) continue;
                 }
 
                 if (noTreesZone || noTreesPlateau || noTreesGroundwork) continue;
 
-                var realPosition = new Vector3(Parent.OffsetX + _x * Chunk.BlockSize, y - 1,
-                    Parent.OffsetZ + _z * Chunk.BlockSize);
+                var realPosition = new Vector3(Parent.OffsetX + halfX * 4f, y - 1,
+                    Parent.OffsetZ + halfZ * 4f);
 
                 var region = Cache.GetRegion(realPosition);
                 var noise = World.GetNoise(realPosition.X * 0.005f, realPosition.Z * 0.005f);

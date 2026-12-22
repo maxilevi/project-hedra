@@ -25,7 +25,7 @@ namespace Hedra.Engine.Bullet
     public static class BulletPhysics
     {
         public const CollisionFilterGroups TerrainFilter = CollisionFilterGroups.DebrisFilter;
-        public const float Gravity = 10 * Chunk.BlockSize;
+        public const float Gravity = 40;
         private static object _chunkLock;
         private static object _bulletLock;
         private static object _bodyLock;

@@ -715,8 +715,8 @@ namespace Hedra.Engine.Generation.ChunkSystem
             var nx = (X >> 5) + 1;
             var nz = (Z >> 5) + 1;
             if ((uint)nx < 3 && (uint)nz < 3) return _neighbours[nx * 3 + nz];
-            var offset = new Vector2(((int)(_offsetX + X * Chunk.BlockSize) >> 7) << 7,
-                ((int)(_offsetZ + Z * Chunk.BlockSize) >> 7) << 7);
+            var offset = new Vector2(((int)(_offsetX + X * Chunk.BlockSize) >> Chunk.WidthShift) << Chunk.WidthShift,
+                ((int)(_offsetZ + Z * Chunk.BlockSize) >> Chunk.WidthShift) << Chunk.WidthShift);
             if ((int)offset.X == _offsetX && (int)offset.Y == _offsetZ) return _parent;
             /* Same lock as WorldProvider.AddChunk/RemoveChunk; the dictionary is mutated by other threads. */
             var chunks = World.SearcheableChunksReference;

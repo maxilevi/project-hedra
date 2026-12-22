@@ -195,10 +195,10 @@ namespace Hedra.Engine.Rendering
             {
                 var h = heights[i + 1, j + 1];
                 var water = h < BiomePool.SeaLevel;
-                var y = water ? BiomePool.SeaLevel : h;
+                var y = ((water ? BiomePool.SeaLevel : h) + 1) * Chunk.BlockSize;
                 var dx = Math.Max(heights[i + 2, j + 1], BiomePool.SeaLevel) - Math.Max(heights[i, j + 1], BiomePool.SeaLevel);
                 var dz = Math.Max(heights[i + 1, j + 2], BiomePool.SeaLevel) - Math.Max(heights[i + 1, j], BiomePool.SeaLevel);
-                var normal = Vector3.Normalize(new Vector3(-dx, 2 * Step, -dz));
+                var normal = Vector3.Normalize(new Vector3(-dx * Chunk.BlockSize, 2 * Step, -dz * Chunk.BlockSize));
                 var colours = regions[i + 1, j + 1].Colors;
                 var color = water ? colours.WaterColor
                     : h < BiomePool.SeaLevel + 2 ? colours.SandColor
