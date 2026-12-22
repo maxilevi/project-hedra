@@ -52,6 +52,7 @@ namespace Hedra.Engine.Player
         private float _lastAnimationTime = -1;
         private AreaSound _modelSound;
         private Vector3 _previousPosition;
+        private Animation _stateBlending;
         private Vector3 _rotation;
         private Quaternion _rotationQuaternion = Quaternion.Identity;
 
@@ -320,9 +321,19 @@ namespace Hedra.Engine.Player
             if (currentAnimation != null && Model.AnimationPlaying != currentAnimation
                                          && (Model.AnimationPlaying != _animationPlaying || _animationPlaying == null))
                 Model.PlayAnimation(currentAnimation);
+            /* Drop our own held pose as soon as it is no longer wanted, instead of when its clip runs out. */
+            if (_stateBlending != null && _stateBlending != blendingAnimation)
+            {
+                if (Model.AnimationBlending == _stateBlending) Model.ResetBlending();
+                _stateBlending = null;
+            }
+
             if (blendingAnimation != null && Model.AnimationBlending != blendingAnimation)
                 if (!(blendingAnimation == DefaultBlending && Model.AnimationBlending != null))
+                {
                     Model.BlendAnimation(blendingAnimation);
+                    _stateBlending = blendingAnimation;
+                }
         }
 
         public void Play(Animation Animation)

@@ -21,11 +21,11 @@ namespace Hedra.Engine.Rendering.Animation
     /// </summary>
     public class AnimationProvider : IAnimationProvider
     {
-        private readonly Dictionary<string, AnimationData> _animationCache;
+        private readonly Dictionary<string, (float Length, KeyFrame[] Frames)> _animationCache;
 
         public AnimationProvider()
         {
-            _animationCache = new Dictionary<string, AnimationData>();
+            _animationCache = new Dictionary<string, (float, KeyFrame[])>();
         }
 
         public void EmptyCache()
@@ -38,25 +38,21 @@ namespace Hedra.Engine.Rendering.Animation
 
         public Animation LoadAnimation(string ColladaFile)
         {
-            AnimationData animationData;
-
+            /* Nothing writes to the keyframes, so every character playing a clip shares them. */
             lock (_animationCache)
             {
-                if (_animationCache.ContainsKey(ColladaFile))
-                {
-                    animationData = _animationCache[ColladaFile];
-                }
-                else
+                if (!_animationCache.TryGetValue(ColladaFile, out var clip))
                 {
                     var fileContents = Encoding.ASCII.GetString(AssetManager.ReadPath(ColladaFile));
-                    animationData = ColladaLoader.LoadColladaAnimation(fileContents);
-                    _animationCache.Add(ColladaFile, animationData);
+                    var data = ColladaLoader.LoadColladaAnimation(fileContents);
+                    clip.Length = data.LengthSeconds;
+                    clip.Frames = new KeyFrame[data.KeyFrames.Length];
+                    for (var i = 0; i < clip.Frames.Length; i++) clip.Frames[i] = CreateKeyFrame(data.KeyFrames[i]);
+                    _animationCache.Add(ColladaFile, clip);
                 }
-            }
 
-            var frames = new KeyFrame[animationData.KeyFrames.Length];
-            for (var i = 0; i < frames.Length; i++) frames[i] = CreateKeyFrame(animationData.KeyFrames[i]);
-            return new Animation(animationData.LengthSeconds, frames);
+                return new Animation(clip.Length, clip.Frames);
+            }
         }
 
         private static KeyFrame CreateKeyFrame(KeyFrameData Data)

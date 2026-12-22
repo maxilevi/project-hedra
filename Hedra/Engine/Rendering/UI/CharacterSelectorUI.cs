@@ -100,7 +100,8 @@ namespace Hedra.Engine.Rendering.UI
             if (World.Seed != World.MenuSeed) return;
             for (var k = 0; k < _humans.Count; k++)
             {
-                if (_humans[k].MainWeapon != null && _humans[k].MainWeapon.Weapon.InAttackStance)
+                if (_humans[k].MainWeapon != null && _humans[k].MainWeapon.Weapon.InAttackStance &&
+                    _humans[k].Model.AnimationBlending != _humans[k].MainWeapon.Weapon.AttackStanceAnimation)
                     _humans[k].Model.BlendAnimation(_humans[k].MainWeapon.Weapon.AttackStanceAnimation);
 
                 _humans[k].Model.Enabled =

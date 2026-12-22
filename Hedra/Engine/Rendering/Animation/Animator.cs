@@ -24,19 +24,22 @@ namespace Hedra.Engine.Rendering.Animation
         private readonly Joint _rootJoint;
         private float _blendingAnimationTime;
         private JointName[] _blendJoints;
-        private readonly ObjectPool<Dictionary<JointName, int>> _blendMapPool;
         private Dictionary<JointName, JointTransform> _currentBlendPose;
         private readonly Dictionary<JointName, JointTransform> _currentPose;
         private readonly ObjectPool<KeyFrame[]> _framePool;
         private Dictionary<JointName, JointTransform> _pose;
         private readonly JointName[] _poseKeys;
-        private readonly ObjectPool<List<JointName>> _stringListPool;
+        private readonly PoseTransition _transition;
+        private readonly Func<JointName, bool> _needsSmoothing;
+        private readonly bool _isHumanoid;
+        private readonly Dictionary<KeyFrame[], JointName[]> _blendJointsCache = new();
+        private readonly HashSet<JointName> _blendedNow = new();
+        private Animation _interrupted;
+        private float _interruptedTime;
 
         public Animator(Joint RootJoint)
         {
             _rootJoint = RootJoint;
-            _blendMapPool = new ObjectPool<Dictionary<JointName, int>>(() => new Dictionary<JointName, int>());
-            _stringListPool = new ObjectPool<List<JointName>>(() => new List<JointName>());
             _framePool = new ObjectPool<KeyFrame[]>(() => new KeyFrame[2]);
             _currentPose = new Dictionary<JointName, JointTransform>();
             _currentBlendPose = new Dictionary<JointName, JointTransform>();
@@ -46,6 +49,9 @@ namespace Hedra.Engine.Rendering.Animation
             // keyframes may have extra curves, but never add keys to this pose.
             _poseKeys = new JointName[_pose.Count];
             _pose.Keys.CopyTo(_poseKeys, 0);
+            _transition = new PoseTransition(_poseKeys);
+            _needsSmoothing = NeedsSmoothing;
+            _isHumanoid = _pose.ContainsKey(new JointName("Chest")) && _pose.ContainsKey(new JointName("Hand_L"));
         }
 
         public float AnimationTime { get; private set; }
@@ -76,29 +82,49 @@ namespace Hedra.Engine.Rendering.Animation
 
         public void Reset()
         {
+            // Skills reset the model when they end. Remember where the walk was so it goes on from the same step.
+            if (AnimationPlaying != null)
+            {
+                _interrupted = AnimationPlaying;
+                _interruptedTime = AnimationTime;
+            }
             AnimationPlaying = null;
-            BlendingAnimation = null;
+            EndBlending();
         }
 
         public void ResetBlending()
         {
-            BlendingAnimation?.Reset();
+            if (BlendingAnimation == null) return;
+            BlendingAnimation.Reset();
+            EndBlending();
+        }
+
+        private void EndBlending()
+        {
             BlendingAnimation = null;
+            _blendedNow.Clear();
+            _transition.Begin(PoseTransition.Relaxed);
         }
 
         public void PlayAnimation(Animation Animation)
         {
             AnimationPlaying = Animation;
             AnimationPlaying.Reset();
-            AnimationTime = 0;
+            AnimationTime = Animation == _interrupted && Animation.Loop ? _interruptedTime : 0;
+            _interrupted = null;
+            _transition.Begin(Animation.Loop ? PoseTransition.Relaxed : PoseTransition.Quick);
         }
 
         public void BlendAnimation(Animation Animation)
         {
-            _blendJoints = CalculateJointsToBlend(Animation);
+            if (!_blendJointsCache.TryGetValue(Animation.KeyFrames, out _blendJoints))
+                _blendJointsCache[Animation.KeyFrames] = _blendJoints = CalculateJointsToBlend(Animation);
+            _blendedNow.Clear();
+            _blendedNow.UnionWith(_blendJoints);
             BlendingAnimation = Animation;
             BlendingAnimation.Reset();
             _blendingAnimationTime = 0;
+            _transition.Begin(Animation.Loop ? PoseTransition.Relaxed : PoseTransition.Quick);
         }
 
         public bool Update()
@@ -106,16 +132,19 @@ namespace Hedra.Engine.Rendering.Animation
             if (AnimationPlaying == null || Stop) return false;
 
             var animationPose = CalculateCurrentAnimationPose(_currentPose);
-            // Exponential smoothing factor; above 1 (below ~16 fps or on a hitch) the
-            // pose would overshoot and oscillate, above 2 it diverges.
-            var smoothing = Math.Clamp(Time.IndependentDeltaTime * 16f, 0f, 1f);
-            _pose = InterpolatePoses(_pose, animationPose, smoothing, out var interpolated);
+            var interpolated = _transition.Apply(_pose, animationPose, Time.IndependentDeltaTime, _needsSmoothing);
             if (interpolated)
             {
                 ApplyPoseToJoints(_pose, _rootJoint, Matrix4x4.Identity);
             }
             IncreaseAnimationTime();
             return interpolated;
+        }
+
+        /* Clips that only have a few hand-made keys turn sharply at each of them. */
+        private bool NeedsSmoothing(JointName Joint)
+        {
+            return (_blendedNow.Contains(Joint) ? BlendingAnimation : AnimationPlaying)?.IsSparse ?? true;
         }
 
         private void IncreaseAnimationTime()
@@ -143,7 +172,11 @@ namespace Hedra.Engine.Rendering.Animation
             if (_blendingAnimationTime > BlendingAnimation.Length)
             {
                 BlendingAnimation.Reset();
-                BlendingAnimation = null;
+                // Held poses such as the attack stance stay until whoever started them moves on.
+                if (BlendingAnimation.Loop && BlendingAnimation.Length > 0)
+                    _blendingAnimationTime %= BlendingAnimation.Length;
+                else
+                    EndBlending();
             }
         }
 
@@ -295,26 +328,6 @@ namespace Hedra.Engine.Rendering.Animation
             return Length > 0 ? Time / Length : 1f;
         }
 
-        private Dictionary<JointName, JointTransform> InterpolatePoses
-        (Dictionary<JointName, JointTransform> Pose, Dictionary<JointName, JointTransform> TargetPose, float Progression,
-            out bool Interpolated)
-        {
-            var interpolated = false;
-            for (var i = 0; i < _poseKeys.Length; ++i)
-            {
-                var key = _poseKeys[i];
-                ref var previousTransform = ref CollectionsMarshal.GetValueRefOrNullRef(Pose, key);
-                // Both private poses retain every rig key registered at construction.
-                ref var nextTransform = ref CollectionsMarshal.GetValueRefOrNullRef(TargetPose, key);
-                var areEqual = previousTransform.Equals(in nextTransform);
-                if (!areEqual) previousTransform = JointTransform.Interpolate(in previousTransform, in nextTransform, Progression);
-                interpolated |= !areEqual;
-            }
-
-            Interpolated = interpolated;
-            return Pose;
-        }
-
         private Dictionary<JointName, JointTransform> InterpolateJointPosesFromKeyframes(KeyFrame PreviousFrame,
             KeyFrame NextFrame, float Progression, ref Dictionary<JointName, JointTransform> Pose)
         {
@@ -329,37 +342,38 @@ namespace Hedra.Engine.Rendering.Animation
             return Pose;
         }
 
+        /* The joints an action takes over from the animation below it: the ones it moves, plus the whole upper body
+         * of humanoids. An arm that is held still during a swing is still part of the swing. */
         private JointName[] CalculateJointsToBlend(Animation Animation)
         {
-            var blendedJointsCandidates = _blendMapPool.GetObject();
+            var first = Animation.KeyFrames[0].Pose;
+            var joints = new HashSet<JointName>();
             for (var i = 0; i < Animation.KeyFrames.Length; i++)
                 foreach (var pair in Animation.KeyFrames[i].Pose)
-                    if (blendedJointsCandidates.ContainsKey(pair.Key))
-                    {
-                        // A joint curve can be missing from an intermediate keyframe;
-                        // treat that as "changed" instead of throwing.
-                        if (Animation.KeyFrames[i - 1].Pose.TryGetValue(pair.Key, out var previous) &&
-                            previous.Position == pair.Value.Position && previous.Rotation == pair.Value.Rotation)
-                            blendedJointsCandidates[pair.Key] += 1;
-                    }
-                    else
-                    {
-                        blendedJointsCandidates.Add(pair.Key, 1);
-                    }
+                {
+                    var isUpperBody = _isHumanoid && !IsLowerBody(pair.Key);
+                    if (isUpperBody || first.TryGetValue(pair.Key, out var start) && HasMoved(in start, pair.Value))
+                        joints.Add(pair.Key);
+                }
 
-            var blendedJoints = _stringListPool.GetObject();
-            foreach (var pair in blendedJointsCandidates)
-                if (pair.Value != Animation.KeyFrames.Length)
-                    blendedJoints.Add(pair.Key);
+            var result = new JointName[joints.Count];
+            joints.CopyTo(result);
+            return result;
+        }
 
-            var toReturn = blendedJoints.ToArray();
+        private static bool HasMoved(in JointTransform A, in JointTransform B)
+        {
+            const float minimumDistance = .01f;
+            const float maximumCosine = .99999f; // About half a degree.
+            return (A.Position - B.Position).LengthSquared() > minimumDistance * minimumDistance ||
+                   Math.Abs(Quaternion.Dot(A.Rotation, B.Rotation)) < maximumCosine;
+        }
 
-            blendedJointsCandidates.Clear();
-            _blendMapPool.PutObject(blendedJointsCandidates);
-            blendedJoints.Clear();
-            _stringListPool.PutObject(blendedJoints);
-
-            return toReturn;
+        private static bool IsLowerBody(JointName Joint)
+        {
+            var name = Joint.Name;
+            return name == ArmatureJointName.Name || name.StartsWith("Root") || name.StartsWith("Leg") ||
+                   name.StartsWith("Calf") || name.StartsWith("Foot");
         }
     }
 }
