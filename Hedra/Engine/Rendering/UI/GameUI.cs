@@ -35,7 +35,7 @@ namespace Hedra.Engine.Rendering.UI
         private readonly RenderableTexture _staminaBackground;
         private readonly TexturedBar _staminaBar;
         private readonly RenderableTexture _staminaIcon;
-        public readonly BackgroundTexture Cross;
+        public readonly Crosshair Cross;
         private string _currentClass;
         private bool _shouldPlay;
 
@@ -89,7 +89,7 @@ namespace Hedra.Engine.Rendering.UI
                 DrawOrder.After
             );
 
-            Cross = new BackgroundTexture("Assets/UI/Pointer.png", new Vector2(0, -0.05f), Vector2.One * .1f);
+            Cross = new Crosshair(Player);
 
             _compass = new BackgroundTexture(Graphics2D.LoadFromAssets("Assets/UI/Compass.png"),
                 Vector2.One - new Vector2(0.0366f, 0.065f) * 2f, new Vector2(0.0366f, 0.065f));
@@ -225,7 +225,7 @@ namespace Hedra.Engine.Rendering.UI
                 Cross.Enable();
             else
                 Cross.Disable();
-            Cross.Position = Vector2.Zero;//new Vector2(0, -0.05f);
+            Cross.Update();
         }
 
         private void UpdateLogo()

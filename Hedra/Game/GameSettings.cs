@@ -102,6 +102,9 @@ namespace Hedra.Game
 
         [Setting] public static bool TrackpadMode { get; set; } = OperatingSystem.IsMacOS();
 
+        /* Pulls shots onto enemies next to the crosshair and makes enemies slightly easier to hit. */
+        [Setting] public static bool AimAssist { get; set; } = true;
+
         [Setting] public static bool InvertMouse { get; set; } = false;
 
         [Setting] public static float MouseSensibility { get; set; } = 1f;

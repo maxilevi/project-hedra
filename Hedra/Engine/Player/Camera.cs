@@ -10,6 +10,7 @@ using Hedra.Game;
 using Hedra.Input;
 using Hedra.Localization;
 using Hedra.Numerics;
+using Hedra.WeaponSystem;
 
 namespace Hedra.Engine.Player
 {
@@ -24,6 +25,11 @@ namespace Hedra.Engine.Player
         public static Vector3 DefaultCameraHeight = Vector3.UnitY * 8.0f;
         public static Func<Vector3> DefaultDelegate;
 
+        private const float AimDistance = .55f;
+        private const float AimFieldOfView = .82f;
+        private const float AimSensitivity = .65f;
+        private const float ShoulderOffset = 3.25f;
+
         private readonly ClosestRayResultCallback _callback;
         private readonly IPlayer _player;
         private Vector3 _interpolatedPosition;
@@ -33,6 +39,9 @@ namespace Hedra.Engine.Player
         private float _previousAlpha = -1f;
         private Vector3 _targetZoomOut;
         private float _wheelDelta;
+        private float _aim;
+        private float _shoulder;
+        private float _kick;
         /* Two-finger trackpad swipes, accumulated between frames and applied like mouse motion. */
         private Vector2 _swipeDelta;
         /* Scroll units to equivalent cursor pixels for camera turning. */
@@ -51,7 +60,17 @@ namespace Hedra.Engine.Player
 
         private Vector3 LookAtPoint => new Vector3(Forward.X, Pitch, Forward.Z);
 
-        private Vector3 CameraLookAtPosition => _interpolatedPosition + CameraOrientation + CameraHeight;
+        private Vector3 CameraLookAtPosition => _interpolatedPosition + CameraOrientation + CameraHeight + ViewOffset;
+
+        /* Moves the eye and what it looks at together, so the view direction stays the same. */
+        private Vector3 ViewOffset => Right * _shoulder - LookAtPoint * _kick;
+
+        public bool Aiming { get; set; }
+
+        public void Kick(float Strength)
+        {
+            _kick = Math.Max(_kick, Strength);
+        }
 
         private Vector3 CameraOrientation => GetCameraOrientation();
 
@@ -90,6 +109,7 @@ namespace Hedra.Engine.Player
         public void Update()
         {
             Interpolate();
+            UpdateAim();
             ClampYaw();
 
             var canLook = !GameSettings.Paused && !GameManager.IsLoading && !GameManager.InStartMenu &&
@@ -122,6 +142,25 @@ namespace Hedra.Engine.Player
             Culling.BuildFrustum(ModelViewMatrix);
         }
 
+
+        private void UpdateAim()
+        {
+            var delta = Time.IndependentDeltaTime;
+            var aiming = Aiming && !_player.IsDead && !GameManager.InStartMenu && !GameManager.IsLoading;
+            _aim = Mathf.Lerp(_aim, aiming ? 1f : 0f, Mathf.SmoothFactor(9f, delta));
+            if (_aim < .001f) _aim = 0f;
+            _kick = Mathf.Lerp(_kick, 0f, Mathf.SmoothFactor(12f, delta));
+            /* Stay behind the character when a wall is in the way of the shoulder. */
+            var shoulder = _aim > 0f && IsShoulderFree() ? ShoulderOffset * _aim : 0f;
+            _shoulder = Mathf.Lerp(_shoulder, shoulder, Mathf.SmoothFactor(14f, delta));
+            Culling.FieldOfViewScale = Mathf.Lerp(1f, AimFieldOfView, _aim);
+        }
+
+        private bool IsShoulderFree()
+        {
+            var center = _interpolatedPosition + CameraHeight;
+            return !Aim.Raycast(center, center + Right * (ShoulderOffset + DistanceBuffer), out _);
+        }
 
         public void BuildCameraMatrix()
         {
@@ -158,10 +197,11 @@ namespace Hedra.Engine.Player
 
         private void ManageRotations()
         {
-            TargetYaw += _xDelta * GameSettings.MouseSensibility * 0.0025f;
-            StackedYaw += _xDelta * GameSettings.MouseSensibility * 0.0025f;
+            var sensibility = GameSettings.MouseSensibility * Mathf.Lerp(1f, AimSensitivity, _aim);
+            TargetYaw += _xDelta * sensibility * 0.0025f;
+            StackedYaw += _xDelta * sensibility * 0.0025f;
 
-            var possiblePitch = (!GameSettings.InvertMouse ? -_yDelta : _yDelta) * GameSettings.MouseSensibility *
+            var possiblePitch = (!GameSettings.InvertMouse ? -_yDelta : _yDelta) * sensibility *
                                 0.0025f;
             TargetPitch = Mathf.Clamp(TargetPitch + possiblePitch, MinPitch, MaxPitch);
             if (Math.Abs(TargetPitch - MinPitch) < 0.005f)
@@ -233,7 +273,7 @@ namespace Hedra.Engine.Player
 
         private Vector3 GetCameraOrientation(float CameraDistance)
         {
-            return CameraDistance * LookAtPoint;
+            return CameraDistance * Mathf.Lerp(1f, AimDistance, _aim) * LookAtPoint;
         }
 
         private Vector3 GetCameraOrientation()
@@ -243,12 +283,12 @@ namespace Hedra.Engine.Player
 
         private Vector3 GetCameraEyePosition(float CameraDistance)
         {
-            return _interpolatedPosition - GetCameraOrientation(CameraDistance) + CameraHeight;
+            return _interpolatedPosition - GetCameraOrientation(CameraDistance) + CameraHeight + ViewOffset;
         }
 
         private Vector3 GetCameraEyePosition()
         {
-            return _interpolatedPosition - GetCameraOrientation() + CameraHeight;
+            return _interpolatedPosition - GetCameraOrientation() + CameraHeight + ViewOffset;
         }
 
         private bool IsColliding(Vector3 Position, out float NewDistance)

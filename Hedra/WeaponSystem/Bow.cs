@@ -25,10 +25,17 @@ namespace Hedra.WeaponSystem
 {
     public class Bow : RangedWeapon
     {
+        private const float ArrowSpeed = 140f;
+        private const float ChargedArrowSpeed = 230f;
+        /* Degrees between the arrows of the triple shot, which closes in with the charge. */
+        private const float TripleShotSpread = 9f;
+        private const float ChargedTripleShotSpread = 1f;
+        private const float ArrowGravity = .5f;
         private static readonly VertexData QuiverVertexData;
         private readonly ObjectMesh _quiver;
         private ObjectMesh _arrow;
         private string _lastAmmoName;
+        private bool _isVolley;
 
         static Bow()
         {
@@ -68,6 +75,8 @@ namespace Hedra.WeaponSystem
         protected override Vector3 SheathedPosition => new Vector3(1.75f, -0.0f, 0.0f);
         protected override Vector3 SheathedRotation => new Vector3(-5, 90, -125);
 
+        public override bool IsAiming => Charging || SecondaryAttack;
+
         public Item Ammo { get; set; }
         public float ArrowDownForce { get; set; }
         protected override SoundType Sound => SoundType.BowSound;
@@ -75,17 +84,35 @@ namespace Hedra.WeaponSystem
         protected override void OnSecondaryAttackEvent(AttackEventType Type, AttackOptions Options)
         {
             if (AttackEventType.Mid != Type) return;
-            var player = Owner as IPlayer;
-            var direction = player?.View.LookingDirection ?? Owner.Orientation;
+            if (Owner is IPlayer player)
+            {
+                var spread = Mathf.Lerp(TripleShotSpread, ChargedTripleShotSpread, Options.Charge);
+                Recoil(.6f + Options.Charge);
+                ShootAside(player, -spread, Options);
+                TaskScheduler.After(.08f, () => ShootAside(player, 0f, Options));
+                TaskScheduler.After(.16f, () => ShootAside(player, spread, Options));
+                return;
+            }
+
+            var direction = Owner.Orientation;
             var left = direction.Xz().PerpendicularLeft().ToVector3() + Vector3.UnitY * direction.Y;
             var right = direction.Xz().PerpendicularRight().ToVector3() + Vector3.UnitY * direction.Y;
-            Shoot(right * .15f + direction * .85f, Options, player?.Companion?.Entity);
-            TaskScheduler.After(.15f,
-                () => Shoot(direction, Options, player?.Companion?.Entity)
-            );
-            TaskScheduler.After(.25f,
-                () => Shoot(left * .15f + direction * .85f, Options, player?.Companion?.Entity)
-            );
+            Shoot(right * .15f + direction * .85f, null, Options);
+            TaskScheduler.After(.15f, () => Shoot(direction, null, Options));
+            TaskScheduler.After(.25f, () => Shoot(left * .15f + direction * .85f, null, Options));
+        }
+
+        /* Each arrow aims again when it leaves, so the volley follows the crosshair. */
+        private void ShootAside(IPlayer Player, float Degrees, AttackOptions Options)
+        {
+            if (Disposed || Player.IsDead) return;
+            var muzzle = Owner.Model.LeftWeaponPosition;
+            var turn = Matrix4x4.CreateRotationY(Degrees * Mathf.Radian);
+            _isVolley = true;
+            Shoot(Owner.Orientation, muzzle + Vector3.Transform(Aim.PointFor(Player) - muzzle, turn), Options,
+                Player.Companion?.Entity);
+            _isVolley = false;
+            SoundPlayer.PlaySound(Sound, Owner.Position, false, 1f + Utils.Rng.NextFloat() * .2f - .1f);
         }
 
         protected override void OnSheathed()
@@ -156,7 +183,8 @@ namespace Hedra.WeaponSystem
             _arrow.Enabled = (InAttackStance || Owner.IsAttacking) && _quiver.Enabled;
         }
 
-        protected override Projectile Shoot(Vector3 Direction, AttackOptions Options, params IEntity[] ToIgnore)
+        protected override Projectile Shoot(Vector3 Direction, Vector3? Target, AttackOptions Options,
+            params IEntity[] ToIgnore)
         {
             var currentAmmo = ItemPool.Grab(ItemType.StoneArrow);
             var arrowProj = new Projectile(Owner,
@@ -168,6 +196,18 @@ namespace Hedra.WeaponSystem
                 Propulsion = Direction * 2f - Vector3.UnitY * ArrowDownForce,
                 IgnoreEntities = ToIgnore.Concat(Options.IgnoreEntities).ToArray()
             };
+            if (Target.HasValue)
+            {
+                arrowProj.Target = Target;
+                arrowProj.LaunchSpeed = _isVolley
+                    ? Mathf.Lerp(ArrowSpeed * .75f, ChargedArrowSpeed, Options.Charge)
+                    : ArrowSpeed;
+                arrowProj.GravityScale = ArrowGravity;
+                arrowProj.HitMargin = Aim.HitMargin;
+                arrowProj.StickSeconds = 8f;
+                arrowProj.AddTrail(new Vector4(1f, 1f, 1f, _isVolley ? .6f + .4f * Options.Charge : .7f));
+            }
+
             arrowProj.HitEventHandler += delegate(Projectile Sender, IEntity Hit)
             {
                 Hit.Damage(Owner.DamageEquation * Options.DamageModifier, Owner, out var exp, true, false);

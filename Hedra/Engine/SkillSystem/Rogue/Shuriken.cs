@@ -18,6 +18,7 @@ using Hedra.EntitySystem;
 using Hedra.Localization;
 using Hedra.Numerics;
 using Hedra.Rendering;
+using Hedra.WeaponSystem;
 using Hedra.Sound;
 using Hedra.WorldObjects;
 
@@ -60,15 +61,15 @@ namespace Hedra.Engine.SkillSystem.Rogue
 
         protected void ShootShuriken()
         {
-            ShootShuriken(User.View.LookingDirection);
+            ShootShuriken(Aim.PointFor(User));
         }
 
-        protected void ShootShuriken(Vector3 Direction)
+        protected void ShootShuriken(Vector3 Target)
         {
-            ShootShuriken(User, Direction, Damage, StunChance);
+            ShootShuriken(User, Target, Damage, StunChance);
         }
 
-        private static void ShootShuriken(IHumanoid Human, Vector3 Direction, float Damage, int KnockChance = -1)
+        private static void ShootShuriken(IHumanoid Human, Vector3 Target, float Damage, int KnockChance = -1)
         {
             var weaponData = ShurikenData.Clone().RotateZ(90);
             weaponData.Scale(Vector3.One * 1f);
@@ -77,7 +78,10 @@ namespace Hedra.Engine.SkillSystem.Rogue
 
             var weaponProj = new Projectile(Human, startingLocation, weaponData)
             {
-                Propulsion = Direction * 2.25f,
+                Target = Target,
+                LaunchSpeed = 140f,
+                GravityScale = .5f,
+                HitMargin = Aim.HitMargin,
                 Lifetime = 5f
             };
             weaponProj.MoveEventHandler += delegate

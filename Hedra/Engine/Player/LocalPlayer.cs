@@ -33,6 +33,7 @@ using Hedra.Engine.Rendering.UI;
 using Hedra.Engine.SkillSystem;
 using Hedra.Engine.StructureSystem;
 using Hedra.EntitySystem;
+using Hedra.WeaponSystem;
 using Hedra.Game;
 using Hedra.Items;
 using Hedra.Localization;
@@ -189,6 +190,7 @@ namespace Hedra.Engine.Player
             }
 
             Rotation = new Vector3(0, Rotation.Y, 0);
+            View.Aiming = LeftWeapon is RangedWeapon { IsAiming: true };
             View.AddedDistance = IsMoving || IsSwimming || IsTravelling ? 3.0f : 0.0f;
             AmbientEffects.Update();
             StructureAware.Update();
