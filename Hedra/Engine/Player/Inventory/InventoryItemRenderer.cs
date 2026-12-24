@@ -213,7 +213,8 @@ namespace Hedra.Engine.Player.Inventory
             var meshPrematureCulling = Mesh.PrematureCulling;
             Mesh.PrematureCulling = false;
 
-            var aspect = 1.33f;
+            /* The icon targets are square; any other aspect squashes every item. */
+            var aspect = Target.Size.Width / (float)Target.Size.Height;
             var projectionMatrix = Matrix4x4.CreatePerspectiveFieldOfView(10 * Mathf.Radian, aspect, 1, 1024f);
             Renderer.LoadProjection(projectionMatrix);
 
