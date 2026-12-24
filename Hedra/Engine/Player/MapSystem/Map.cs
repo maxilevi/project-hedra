@@ -290,7 +290,8 @@ namespace Hedra.Engine.Player.MapSystem
                     {
                         var biome = World.BiomePool.GetRegion(pos.ToVector3());
                         var sample = MapBuilder.Sample(pos.ToVector3(), biome);
-                        if (sample != null)
+                        /* Minor discoveries are found by exploring, not from the map. */
+                        if (sample != null && !sample.IsMinor)
                         {
                             var realPos = new Vector2(coords.X, coords.Y) * ChunkSize * MapSize
                                           + new Vector2((i - MapSize / 2) * ChunkSize,

@@ -29,6 +29,12 @@ namespace Hedra.Engine.StructureSystem
         public virtual int[] AmbientSongs { get; } = new int[0];
         public abstract void Build(CollidableStructure Structure);
         public virtual bool IsFixed => false;
+
+        /// <summary>
+        ///     Small discoveries placed on the dense minor grid, about one every 512 units, so there is always
+        ///     something to find nearby; they are left off the map.
+        /// </summary>
+        public virtual bool IsMinor => false;
         protected virtual bool AllowDeferredGeometry => false;
 
         protected abstract CollidableStructure Setup(Vector3 TargetPosition, Random Rng);
