@@ -16,6 +16,7 @@ namespace Hedra.Engine.Rendering.Animation
 
     public class Animation : IDisposable
     {
+        private const float SparseKeyInterval = .06f;
         private readonly List<ProgressEvent> _events;
         private bool _endAnimation;
         private bool _midAnimation;
@@ -33,9 +34,12 @@ namespace Hedra.Engine.Rendering.Animation
             KeyFrames = Frames;
             Length = LengthInSeconds;
             Loop = true;
+            IsSparse = Frames.Length < 2 || LengthInSeconds / (Frames.Length - 1) > SparseKeyInterval;
             _events = new List<ProgressEvent>();
         }
 
+        /* Few keys, far apart: playing it back needs smoothing. */
+        public bool IsSparse { get; }
         public float Speed { get; set; } = 1;
         public float Length { get; }
         public KeyFrame[] KeyFrames { get; }

@@ -18,7 +18,7 @@ namespace Hedra.Engine.SkillSystem
             base.Update();
             if (IsActive)
             {
-                User.Model.PlayAnimation(StanceAnimation);
+                if (User.Model.AnimationPlaying != StanceAnimation) User.Model.PlayAnimation(StanceAnimation);
                 User.LeftWeapon.InAttackStance = true;
                 if (ShouldQuitStance)
                     End();
