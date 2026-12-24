@@ -19,6 +19,8 @@ namespace Hedra.Engine.StructureSystem.Overworld
     public abstract class BaseDungeonDesign<T> : SimpleCompletableStructureDesign<T>
         where T : BaseStructure, ICompletableStructure
     {
+        public override bool ShowsFromAfar => true;
+
         public override bool CanSpawnInside => false;
         public override string DisplayName => Translations.Get("structure_dungeon");
         protected override BlockType PathType => BlockType.StonePath;

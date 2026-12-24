@@ -20,6 +20,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
     {
         public const int Level = 17;
         public override int PlateauRadius => 480;
+        public override bool ShowsFromAfar => true;
         public override string DisplayName => Translations.Get("structure_gnoll_fortress");
         public override VertexData Icon => CacheManager.GetModel(CacheItem.GnollFortressIcon);
         public override bool CanSpawnInside => false;

@@ -38,6 +38,7 @@ namespace Hedra.Engine.Rendering
         public static Shader WaterShader { get; private set; }
         public static Shader StaticShader { get; private set; }
         private static Shader StaticNearShader { get; set; }
+        public static Shader FarTreeShader { get; private set; }
         public static float WaveMovement { get; private set; }
         public static BufferBalancer StaticBuffer { get; private set; }
         public static BufferBalancer InstanceBuffer { get; private set; }
@@ -62,6 +63,7 @@ namespace Hedra.Engine.Rendering
             StaticNearShader = Shader.Build(
                 new ShaderData { Name = "Static.vert", Path = "Shaders/Static.vert", Source = AssetManager.ReadShader("Shaders/Static.vert") }, null,
                 new ShaderData { Name = "Static-near.frag", Path = "Shaders/Static.frag", Source = NoDiscard(), SourceFinder = NoDiscard });
+            FarTreeShader = Shader.Build("Shaders/FarTrees.vert", "Shaders/Static.frag");
 
             OpenSimplexNoise.Load(123);
             var noiseValues = CreateNoiseArray(out var width, out var height, out var depth);
@@ -191,6 +193,14 @@ namespace Hedra.Engine.Rendering
             // Either path leaves the complete shader bound.
             FrameGpuProfiler.Mark("far-terrain");
             FarTerrain.Draw(StaticShader);
+            if (FarTerrain.HasTrees)
+            {
+                FrameGpuProfiler.Mark("far-trees");
+                FarTreeShader.Bind();
+                SetStaticUniforms(FarTreeShader);
+                FarTerrain.DrawTrees(FarTreeShader);
+                StaticShader.Bind();
+            }
         }
 
         private static void DrawSplitTerrain()
@@ -295,11 +305,16 @@ namespace Hedra.Engine.Rendering
         {
             Renderer.Disable(EnableCap.Blend);
             Program.Bind();
+            SetStaticUniforms(Program);
+        }
 
+        /* Uniforms shared by every program that uses Static.frag, set on the bound shader. */
+        private static void SetStaticUniforms(Shader Program)
+        {
             Program.SetUniform("PlayerPosition", GameManager.Player.Position);
             Program.SetUniform("Dither", 0);
             // The variant without discards does not have it.
-            if (Program == StaticShader) Program.SetUniform("InnerRadius", 0f);
+            if (Program != StaticNearShader) Program.SetUniform("InnerRadius", 0f);
             Program.SetUniform("BakedOffset", BakedOffset);
             Program.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,

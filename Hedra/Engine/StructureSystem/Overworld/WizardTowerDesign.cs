@@ -22,6 +22,7 @@ namespace Hedra.Engine.StructureSystem.Overworld
     public class WizardTowerDesign : SimpleFindableStructureDesign<WizardTower>
     {
         public override int PlateauRadius => 384;
+        public override bool ShowsFromAfar => true;
         public override VertexData Icon { get; } = CacheManager.GetModel(CacheItem.WizardTowerIcon);
         public override int StructureChance => StructureGrid.WizardTower;
         protected override CacheItem? Cache => CacheItem.WizardTower;

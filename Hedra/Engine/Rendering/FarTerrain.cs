@@ -24,8 +24,8 @@ namespace Hedra.Engine.Rendering
     /* A coarse shape-and-colour terrain drawn beyond the loaded chunks, so the view can reach far further than
      * full chunks allow (a view distance of 256 would be ~51,000 chunks). It is sampled from the world's height
      * function in tiles of 16x16 chunks, one vertex every 64 units, and drawn with the terrain shader so lighting
-     * and fog match; fragments inside the area covered by loaded chunks are discarded. It has no trees,
-     * structures or collision. */
+     * and fog match; fragments inside the area covered by loaded chunks are discarded. Trees are low-poly stand-ins
+     * (FarTrees); there are no structures or collision. */
     public static class FarTerrain
     {
         public const float TileSize = Chunk.Width * 16;
@@ -38,7 +38,14 @@ namespace Hedra.Engine.Rendering
         private static readonly HashSet<(int X, int Z)> Building = new HashSet<(int X, int Z)>();
         private static readonly ConcurrentQueue<TileData> Ready = new ConcurrentQueue<TileData>();
         private static readonly List<(int X, int Z)> Wanted = new List<(int X, int Z)>();
-        private static VBO<uint> _indices;
+        /* Grid strides per level of detail and the distances (to the nearest point of a tile) where they start. A
+         * quad 64 units wide is a pixel or two past 4 km, so far tiles skip grid lines and trees thin out. */
+        private static readonly int[] LodStrides = { 1, 2, 4 };
+        private static readonly float[] LodDistances = { 0, 4096, 8192 };
+        /* Skirts hang from every tile edge so the gaps between neighbours drawn at different strides stay hidden. */
+        private const float SkirtDepth = Step * 2;
+        private const int Perimeter = Quads * 4;
+        private static VBO<uint>[] _indices;
         private static int _generation;
         private static int _seed;
 
@@ -51,6 +58,26 @@ namespace Hedra.Engine.Rendering
                                       !GameManager.IsLoading;
 
         public static int TileCount => Tiles.Count;
+
+        public static int TreeCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var tile in Tiles.Values) count += tile.Trees;
+                return count;
+            }
+        }
+
+        public static int LandmarkCount
+        {
+            get
+            {
+                var count = 0;
+                foreach (var tile in Tiles.Values) count += tile.Landmarks;
+                return count;
+            }
+        }
 
         /* Loaded chunks cover a circle of this radius around the player; the far terrain is hidden inside it. */
         public static float InnerRadius
@@ -119,19 +146,71 @@ namespace Hedra.Engine.Rendering
             if (!Enabled || Tiles.Count == 0 || WorldRenderer.BakedOffset != Vector3.Zero) return;
             _indices ??= BuildIndices();
             StaticShader.SetUniform("InnerRadius", InnerRadius);
+            var eye = CameraPosition;
             foreach (var tile in Tiles.Values)
             {
                 var min = tile.Min;
                 var max = tile.Max;
                 if (!Culling.Frustum.Contains(ref min, ref max)) continue;
+                var indices = _indices[LodOf(tile, eye)];
                 tile.Data.Bind();
-                _indices.Bind();
-                Renderer.DrawElements(PrimitiveType.Triangles, _indices.Count, DrawElementsType.UnsignedInt,
+                indices.Bind();
+                Renderer.DrawElements(PrimitiveType.Triangles, indices.Count, DrawElementsType.UnsignedInt,
                     IntPtr.Zero);
-                _indices.Unbind();
+                indices.Unbind();
                 tile.Data.Unbind();
+                tile.DrawLandmarks();
             }
             StaticShader.SetUniform("InnerRadius", 0f);
+        }
+
+        /* Called with the far tree shader bound and set up like the terrain shader. */
+        public static void DrawTrees(Shader TreeShader)
+        {
+            if (!Enabled || Tiles.Count == 0 || WorldRenderer.BakedOffset != Vector3.Zero) return;
+            TreeShader.SetUniform("InnerRadius", InnerRadius);
+            var eye = CameraPosition;
+            var current = -1;
+            foreach (var tile in Tiles.Values)
+            {
+                var min = tile.Min;
+                var max = tile.Max;
+                if (tile.Trees == 0 || !Culling.Frustum.Contains(ref min, ref max)) continue;
+                var lod = LodOf(tile, eye);
+                if (lod != current)
+                {
+                    TreeShader.SetUniform("TreeScale", FarTrees.LodScale(lod));
+                    current = lod;
+                }
+                tile.DrawTrees(lod);
+            }
+            TreeShader.SetUniform("InnerRadius", 0f);
+        }
+
+        public static bool HasTrees => Enabled && Tiles.Count > 0;
+
+        private static Vector3 CameraPosition =>
+            LocalPlayer.Instance?.View?.CameraEyePosition ?? LocalPlayer.Instance?.Position ?? Vector3.Zero;
+
+        /* Level of detail from the horizontal distance between the eye and the nearest point of the tile. */
+        private static int LodOf(Tile Tile, Vector3 Eye)
+        {
+            var eye = new Vector2(Eye.X, Eye.Z);
+            var nearest = Vector2.Clamp(eye, new Vector2(Tile.Min.X, Tile.Min.Z), new Vector2(Tile.Max.X, Tile.Max.Z));
+            var distance = (nearest - eye).Length();
+            var lod = 0;
+            while (lod + 1 < LodDistances.Length && distance >= LodDistances[lod + 1]) lod++;
+            return lod;
+        }
+
+        /* Grid coordinates of the K-th vertex around a tile's edge, counter-clockwise from the origin corner. */
+        private static (int I, int J) PerimeterVertex(int K)
+        {
+            K %= Perimeter;
+            if (K < Quads) return (K, 0);
+            if (K < Quads * 2) return (Quads, K - Quads);
+            if (K < Quads * 3) return (Quads * 3 - K, Quads);
+            return (0, Quads * 4 - K);
         }
 
         private static void CollectWanted(Vector3 Center)
@@ -187,6 +266,9 @@ namespace Hedra.Engine.Rendering
             }
 
             var vertices = new Vector3[size * size];
+            var grass = new bool[size * size];
+            var displayed = new float[size * size];
+            var vertexRegions = new Region[size * size];
             var colors = new Vector4[size * size];
             var normals = new Vector3[size * size];
             float minY = float.MaxValue, maxY = float.MinValue;
@@ -195,16 +277,21 @@ namespace Hedra.Engine.Rendering
             {
                 var h = heights[i + 1, j + 1];
                 var water = h < BiomePool.SeaLevel;
-                var y = water ? BiomePool.SeaLevel : h;
+                /* Heights are in blocks and the surface lies on top of the block, as in the chunk meshes. */
+                var y = ((water ? BiomePool.SeaLevel : h) + 1) * Chunk.BlockSize;
                 var dx = Math.Max(heights[i + 2, j + 1], BiomePool.SeaLevel) - Math.Max(heights[i, j + 1], BiomePool.SeaLevel);
                 var dz = Math.Max(heights[i + 1, j + 2], BiomePool.SeaLevel) - Math.Max(heights[i + 1, j], BiomePool.SeaLevel);
-                var normal = Vector3.Normalize(new Vector3(-dx, 2 * Step, -dz));
+                var normal = Vector3.Normalize(new Vector3(-dx * Chunk.BlockSize, 2 * Step, -dz * Chunk.BlockSize));
                 var colours = regions[i + 1, j + 1].Colors;
+                var isGrass = !water && h >= BiomePool.SeaLevel + 2 && normal.Y >= 0.8f;
                 var color = water ? colours.WaterColor
                     : h < BiomePool.SeaLevel + 2 ? colours.SandColor
                     : normal.Y < 0.8f ? colours.StoneColor
                     : GrassColor(colours, origin.X + i * Step, origin.Y + j * Step);
                 var index = i * size + j;
+                grass[index] = isGrass;
+                displayed[index] = y;
+                vertexRegions[index] = regions[i + 1, j + 1];
                 vertices[index] = new Vector3(origin.X + i * Step, y, origin.Y + j * Step);
                 /* Alpha 0: plain terrain, no wind sway, shadows fade out with distance as usual. */
                 colors[index] = new Vector4(color.X, color.Y, color.Z, 0);
@@ -213,6 +300,20 @@ namespace Hedra.Engine.Rendering
                 maxY = Math.Max(maxY, y);
             }
 
+            var trees = FarTrees.Build(origin, size, Step, displayed, grass, vertexRegions);
+            var landmarks = FarLandmarks.Build(origin, TileSize);
+            /* Skirt vertices: the edge vertices again, lowered, after the grid. */
+            Array.Resize(ref vertices, size * size + Perimeter);
+            Array.Resize(ref colors, size * size + Perimeter);
+            Array.Resize(ref normals, size * size + Perimeter);
+            for (var k = 0; k < Perimeter; ++k)
+            {
+                var (i, j) = PerimeterVertex(k);
+                var edge = i * size + j;
+                vertices[size * size + k] = vertices[edge] - Vector3.UnitY * SkirtDepth;
+                colors[size * size + k] = colors[edge];
+                normals[size * size + k] = normals[edge];
+            }
             return new TileData
             {
                 Key = Key,
@@ -220,8 +321,10 @@ namespace Hedra.Engine.Rendering
                 Vertices = vertices,
                 Colors = colors,
                 Normals = normals,
-                Min = new Vector3(origin.X, minY, origin.Y),
-                Max = new Vector3(origin.X + TileSize, maxY, origin.Y + TileSize)
+                Trees = trees,
+                Landmarks = landmarks,
+                Min = new Vector3(origin.X, minY - SkirtDepth, origin.Y),
+                Max = new Vector3(origin.X + TileSize, Math.Max(Math.Max(maxY, trees.MaxY + (trees.MaxY - minY) * (FarTrees.LodScale(2) - 1)), landmarks.IsEmpty ? maxY : landmarks.MaxY), origin.Y + TileSize)
             };
         }
 
@@ -256,28 +359,48 @@ namespace Hedra.Engine.Rendering
             return Vector4.Lerp(palette[index], palette[next], noise / levelSize - (float)Math.Floor(noise / levelSize));
         }
 
-        private static VBO<uint> BuildIndices()
+        private static VBO<uint>[] BuildIndices()
+        {
+            var buffers = new VBO<uint>[LodStrides.Length];
+            for (var lod = 0; lod < LodStrides.Length; ++lod)
+            {
+                var indices = BuildIndices(LodStrides[lod]);
+                buffers[lod] = new VBO<uint>(indices, indices.Length * sizeof(uint), VertexAttribPointerType.UnsignedInt,
+                    BufferTarget.ElementArrayBuffer);
+            }
+            return buffers;
+        }
+
+        /* The grid every Stride-th line, then skirt quads between every Stride-th edge vertex and its lowered copy,
+         * both windings so they show from either side. */
+        private static uint[] BuildIndices(int Stride)
         {
             const int size = Quads + 1;
-            var indices = new uint[Quads * Quads * 6];
-            var k = 0;
-            for (var i = 0; i < Quads; ++i)
-            for (var j = 0; j < Quads; ++j)
+            var cells = Quads / Stride;
+            var indices = new List<uint>(cells * cells * 6 + Perimeter / Stride * 12);
+            for (var ci = 0; ci < cells; ++ci)
+            for (var cj = 0; cj < cells; ++cj)
             {
+                int i = ci * Stride, j = cj * Stride;
                 var a = (uint)(i * size + j);
-                var b = (uint)((i + 1) * size + j);
-                var c = (uint)((i + 1) * size + j + 1);
-                var d = (uint)(i * size + j + 1);
-                indices[k++] = a;
-                indices[k++] = d;
-                indices[k++] = c;
-                indices[k++] = a;
-                indices[k++] = c;
-                indices[k++] = b;
+                var b = (uint)((i + Stride) * size + j);
+                var c = (uint)((i + Stride) * size + j + Stride);
+                var d = (uint)(i * size + j + Stride);
+                indices.AddRange(new[] { a, d, c, a, c, b });
             }
 
-            return new VBO<uint>(indices, indices.Length * sizeof(uint), VertexAttribPointerType.UnsignedInt,
-                BufferTarget.ElementArrayBuffer);
+            for (var k = 0; k < Perimeter; k += Stride)
+            {
+                var (i0, j0) = PerimeterVertex(k);
+                var (i1, j1) = PerimeterVertex(k + Stride);
+                var top0 = (uint)(i0 * size + j0);
+                var top1 = (uint)(i1 * size + j1);
+                var bottom0 = (uint)(size * size + k);
+                var bottom1 = (uint)(size * size + (k + Stride) % Perimeter);
+                indices.AddRange(new[] { top0, bottom0, bottom1, top0, bottom1, top1 });
+                indices.AddRange(new[] { top0, bottom1, bottom0, top0, top1, bottom1 });
+            }
+            return indices.ToArray();
         }
 
         private static void Clear()
@@ -294,6 +417,8 @@ namespace Hedra.Engine.Rendering
             public Vector3[] Vertices;
             public Vector4[] Colors;
             public Vector3[] Normals;
+            public FarTrees.Instances Trees;
+            public FarLandmarks.Mesh Landmarks;
             public Vector3 Min;
             public Vector3 Max;
         }
@@ -315,6 +440,59 @@ namespace Hedra.Engine.Rendering
                 Data = new VAO<Vector3, Vector4, Vector3>(_vertices, _colors, _normals);
                 Min = Source.Min;
                 Max = Source.Max;
+                Landmarks = Source.Landmarks.Count;
+                if (!Source.Landmarks.IsEmpty)
+                {
+                    var landmarks = Source.Landmarks;
+                    _landmarkVertices = new VBO<Vector3>(landmarks.Vertices, landmarks.Vertices.Length * HedraSize.Vector3,
+                        VertexAttribPointerType.Float);
+                    _landmarkColors = new VBO<Vector4>(landmarks.Colors, landmarks.Colors.Length * HedraSize.Vector4,
+                        VertexAttribPointerType.Float);
+                    _landmarkNormals = new VBO<Vector3>(landmarks.Normals, landmarks.Normals.Length * HedraSize.Vector3,
+                        VertexAttribPointerType.Float);
+                    _landmarkIndices = new VBO<uint>(landmarks.Indices, landmarks.Indices.Length * sizeof(uint),
+                        VertexAttribPointerType.UnsignedInt, BufferTarget.ElementArrayBuffer);
+                    _landmarkData = new VAO<Vector3, Vector4, Vector3>(_landmarkVertices, _landmarkColors, _landmarkNormals);
+                }
+                Trees = Source.Trees.Count;
+                if (Trees == 0) return;
+                _treeGround = new VBO<Vector4>(Source.Trees.Ground, Trees * HedraSize.Vector4, VertexAttribPointerType.Float);
+                _treeLeaf = new VBO<Vector4>(Source.Trees.Leaf, Trees * HedraSize.Vector4, VertexAttribPointerType.Float);
+                _treeWood = new VBO<Vector4>(Source.Trees.Wood, Trees * HedraSize.Vector4, VertexAttribPointerType.Float);
+                _treeData = FarTrees.CreateVAO(_treeGround, _treeLeaf, _treeWood);
+            }
+
+            private readonly VBO<Vector4> _treeGround;
+            private readonly VBO<Vector4> _treeLeaf;
+            private readonly VBO<Vector4> _treeWood;
+            private readonly VAO<Vector3, Vector4, Vector3> _treeData;
+
+            public int Trees { get; }
+            public int Landmarks { get; }
+
+            private readonly VBO<Vector3> _landmarkVertices;
+            private readonly VBO<Vector4> _landmarkColors;
+            private readonly VBO<Vector3> _landmarkNormals;
+            private readonly VBO<uint> _landmarkIndices;
+            private readonly VAO<Vector3, Vector4, Vector3> _landmarkData;
+
+            public void DrawLandmarks()
+            {
+                if (_landmarkData == null) return;
+                _landmarkData.Bind();
+                _landmarkIndices.Bind();
+                Renderer.DrawElements(PrimitiveType.Triangles, _landmarkIndices.Count, DrawElementsType.UnsignedInt,
+                    IntPtr.Zero);
+                _landmarkIndices.Unbind();
+                _landmarkData.Unbind();
+            }
+
+            public void DrawTrees(int Lod)
+            {
+                _treeData.Bind();
+                Renderer.DrawArraysInstanced(PrimitiveType.Triangles, FarTrees.MeshFirst(Lod), FarTrees.MeshCount(Lod),
+                    FarTrees.InstancesToDraw(Trees, Lod));
+                _treeData.Unbind();
             }
 
             public VAO<Vector3, Vector4, Vector3> Data { get; }
@@ -327,6 +505,15 @@ namespace Hedra.Engine.Rendering
                 _vertices.Dispose();
                 _colors.Dispose();
                 _normals.Dispose();
+                _treeData?.Dispose();
+                _landmarkData?.Dispose();
+                _landmarkVertices?.Dispose();
+                _landmarkColors?.Dispose();
+                _landmarkNormals?.Dispose();
+                _landmarkIndices?.Dispose();
+                _treeGround?.Dispose();
+                _treeLeaf?.Dispose();
+                _treeWood?.Dispose();
             }
         }
     }
