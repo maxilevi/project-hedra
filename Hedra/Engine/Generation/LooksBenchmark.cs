@@ -134,7 +134,7 @@ namespace Hedra.Engine.Generation
             return true;
         }
 
-        private static Vector3 FindFlatGround(Vector3 Around)
+        internal static Vector3 FindFlatGround(Vector3 Around)
         {
             var best = Around;
             var bestSlope = float.MaxValue;

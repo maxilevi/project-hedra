@@ -206,6 +206,84 @@ namespace Hedra.Engine.Generation.ChunkSystem
                 border = detector.ProcessEntireBorder(Data, Vector3.Zero, new Vector3(Chunk.Width, 0, Chunk.Width));
             using (GenerationMetrics.Measure("terrain_decimate")) MeshOptimizer.Simplify(Allocator, Data, border, Ratio);
             using (GenerationMetrics.Measure("terrain_flatten")) Data.Flat(Allocator);
+            using (GenerationMetrics.Measure("terrain_slivers")) BlendSlivers(Data);
+        }
+
+        /* Triangles thinner than this, in world units, take their normal from the surface around them. */
+        private const float SliverWidth = .4f;
+
+        /* Decimation leaves some triangles that are long but only a hair wide. Their own normal can point anywhere,
+         * which draws them as black scratches over the ground. Expects flat data: no triangle shares its vertices. */
+        public static unsafe void BlendSlivers(NativeVertexData Data)
+        {
+            /* Nothing grows below, so the pointers stay valid. */
+            var indices = (uint*)Data.Indices.Pointer;
+            var vertices = (Vector3*)Data.Vertices.Pointer;
+            var normals = (Vector3*)Data.Normals.Pointer;
+            var count = Data.Indices.Count - 2;
+            List<int> slivers = null;
+            for (var i = 0; i < count; i += 3)
+                if (IsSliver(indices + i, vertices, out _)) (slivers ??= new List<int>()).Add(i);
+            if (slivers == null) return;
+
+            /* Most vertices touch no sliver; the filter rules them out without a dictionary lookup. */
+            const int filterBits = 1 << 14;
+            var filter = stackalloc ulong[filterBits / 64];
+            new Span<ulong>(filter, filterBits / 64).Clear();
+            var surroundings = new Dictionary<Vector3, Vector3>(slivers.Count * 3);
+            foreach (var i in slivers)
+                for (var k = 0; k < 3; k++)
+                {
+                    var vertex = vertices[indices[i + k]];
+                    var bit = FilterBit(vertex);
+                    filter[bit >> 6] |= 1UL << (bit & 63);
+                    surroundings[vertex] = Vector3.Zero;
+                }
+
+            for (var i = 0; i < count; i += 3)
+            {
+                var known = false;
+                var sliver = false;
+                var cross = Vector3.Zero;
+                for (var k = 0; k < 3 && !sliver; k++)
+                {
+                    var vertex = vertices[indices[i + k]];
+                    var bit = FilterBit(vertex);
+                    if ((filter[bit >> 6] & (1UL << (bit & 63))) == 0) continue;
+                    if (!known) sliver = IsSliver(indices + i, vertices, out cross);
+                    known = true;
+                    /* The cross product weights every neighbour by its area. */
+                    if (!sliver && surroundings.TryGetValue(vertex, out var sum)) surroundings[vertex] = sum + cross;
+                }
+            }
+
+            foreach (var i in slivers)
+            {
+                var sum = Vector3.Zero;
+                for (var k = 0; k < 3; k++) sum += surroundings[vertices[indices[i + k]]];
+                if (sum.LengthSquared() < .0001f) continue;
+                var normal = Vector3.Normalize(sum);
+                for (var k = 0; k < 3; k++) normals[indices[i + k]] = normal;
+            }
+        }
+
+        private static int FilterBit(Vector3 Vertex)
+        {
+            var hash = (uint)BitConverter.SingleToInt32Bits(Vertex.X) * 73856093u ^
+                       (uint)BitConverter.SingleToInt32Bits(Vertex.Y) * 19349663u ^
+                       (uint)BitConverter.SingleToInt32Bits(Vertex.Z) * 83492791u;
+            return (int)(hash * 2654435769u >> 18);
+        }
+
+        private static unsafe bool IsSliver(uint* Triangle, Vector3* Vertices, out Vector3 Cross)
+        {
+            var a = Vertices[Triangle[0]];
+            var b = Vertices[Triangle[1]];
+            var c = Vertices[Triangle[2]];
+            Cross = Vector3.Cross(b - a, c - a);
+            var longest = Math.Max((b - a).LengthSquared(), Math.Max((c - a).LengthSquared(), (c - b).LengthSquared()));
+            /* Twice the area over the longest side is the width. */
+            return Cross.LengthSquared() < SliverWidth * SliverWidth * longest;
         }
 
         public NativeVertexData CreateTerrainCollisionMesh(RegionCache Cache, IAllocator Allocator)

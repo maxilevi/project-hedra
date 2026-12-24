@@ -50,8 +50,8 @@ namespace Hedra.Engine.Generation
             player.Health = player.MaxHealth;
             if (_index < 0)
             {
-                player.Position = new Vector3(player.Position.X,
-                    Physics.HeightAtPosition(player.Position.X, player.Position.Z), player.Position.Z);
+                /* Open ground, wherever the world happens to put the player. */
+                player.Position = LooksBenchmark.FindFlatGround(player.Position);
                 player.Class = ClassDesign.FromString("Archer");
                 var bow = ItemPool.Grab("CommonWoodenBow");
                 player.Inventory.SetRestrictions(PlayerInventory.WeaponHolder, new[] { "Bow" });
