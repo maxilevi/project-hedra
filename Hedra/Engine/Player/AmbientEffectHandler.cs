@@ -1,3 +1,4 @@
+using Hedra.Engine.EnvironmentSystem;
 using System;
 using System.Numerics;
 using Hedra.Engine.Generation;
@@ -14,6 +15,7 @@ namespace Hedra.Engine.Player
         private const float MaxRange = 32;
         private readonly IPlayer _player;
         private readonly AreaSound _riverAreaSound;
+        private readonly AmbientLife _life = new AmbientLife();
         private Vector3 _lastPosition;
         private float _nearestWater;
         private bool _wasAnyNull;
@@ -28,11 +30,13 @@ namespace Hedra.Engine.Player
         {
             HandleRiverSounds();
             HandleSwimmingEffects();
+            _life.Update(_player.Position);
         }
 
         public void Dispose()
         {
             _riverAreaSound.Dispose();
+            _life.Dispose();
         }
 
         private void HandleSwimmingEffects()

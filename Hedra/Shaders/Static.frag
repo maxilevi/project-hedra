@@ -22,6 +22,7 @@ in vec3 worldColor;
 in vec3 unitToLight;
 in vec3 ViewPosition;
 in vec3 ViewNormal;
+in float cloud_light;
 
 layout(location = 0)out vec4 OutColor;
 layout(location = 1)out vec4 OutPosition;
@@ -79,7 +80,7 @@ void main()
     // A zero fade contributes no shadow, regardless of the sampled depth.
     float ShadowVisibility = use_shadows > 0.0 && Coords.w != 0.0 ? CalculateShadows() : 1.0;
     float tex = CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.55) * 0.95;
-    vec3 final_color = linear_to_srbg(completeColor * (tex + 1.0) * ShadowVisibility);
+    vec3 final_color = linear_to_srbg(completeColor * (tex + 1.0) * ShadowVisibility * cloud_light);
     vec4 NewColor = mix(sky_color(), vec4(final_color, raw_color.w), Visibility);
 
     if (Visibility < 0.005)

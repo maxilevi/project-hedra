@@ -316,6 +316,7 @@ namespace Hedra.Engine.Rendering
             // The variant without discards does not have it.
             if (Program != StaticNearShader) Program.SetUniform("InnerRadius", 0f);
             Program.SetUniform("BakedOffset", BakedOffset);
+            Program.SetUniform("CloudShadow", GameManager.InStartMenu ? 0f : .3f * Mathf.Clamp((SkyManager.LastDayFactor - .35f) / .35f, 0, 1));
             Program.SetUniform("TimeFancyShadowDistanceUseShadows", new Vector4(
                 !GameManager.InStartMenu ? Time.AccumulatedFrameTime : Time.IndependentAccumulatedFrameTime,
                 GameSettings.Quality ? 1.0f : 0.0f,

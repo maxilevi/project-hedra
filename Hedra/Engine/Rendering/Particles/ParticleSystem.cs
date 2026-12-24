@@ -70,6 +70,8 @@ namespace Hedra.Engine.Rendering.Particles
         public bool Enabled { get; set; } = true;
         public bool Collides { get; set; }
         public bool UseTimeScale { get; set; }
+        /* Glowing particles keep their colour instead of being lit by the sun, e.g. fireflies at night. */
+        public bool Emissive { get; set; }
 
         public int ParticleCount
         {
@@ -109,6 +111,7 @@ namespace Hedra.Engine.Rendering.Particles
                 Renderer.Enable(EnableCap.DepthTest);
                 Shader.Bind();
                 Shader["PlayerPosition"] = GameManager.Player.Position;
+                Shader["Emissive"] = Emissive ? 1f : 0f;
 
                 _vao.Bind();
 
