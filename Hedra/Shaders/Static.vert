@@ -3,6 +3,7 @@
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Lighting.shader">
 !include<"Includes/Highlights.shader">
+!include<"Includes/Surface.shader">
 
 layout(location = 0)in vec3 InVertex;
 layout(location = 1)in vec4 InColor;
@@ -22,7 +23,10 @@ out float NoiseScaling;
 out vec3 base_vertex_position;
 out float use_shadows;
 out float shadow_quality;
+/* Sun and sky light apart: shadows only take the first away. */
 out vec3 worldColor;
+out vec3 skyColor;
+out vec3 surfaceColor;
 out vec3 unitToLight;
 out vec3 ViewPosition;
 out vec3 ViewNormal;
@@ -45,35 +49,12 @@ uniform vec3 BakedOffset;
 uniform mat4 TransformationMatrix;
 uniform float MinDitherDistance;
 uniform float MaxDitherDistance;
-/* How dark the shade of a passing cloud is: 0.0 at night, about 0.3 at midday */
-uniform float CloudShadow;
-
-float cloud_hash(vec2 p)
-{
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-float cloud_noise(vec2 p)
-{
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(cloud_hash(i), cloud_hash(i + vec2(1.0, 0.0)), f.x),
-               mix(cloud_hash(i + vec2(0.0, 1.0)), cloud_hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-
-/* Shade of clouds drifting with the wind; blobs a few hundred units wide, evaluated per vertex. */
-float cloud_shade(vec2 world, float time)
-{
-    vec2 p = (world + vec2(9.0, 4.0) * time) / 520.0;
-    float n = cloud_noise(p) * 0.65 + cloud_noise(p * 2.3 + vec2(17.0, 5.0)) * 0.35;
-    return 1.0 - CloudShadow * smoothstep(0.52, 0.68, n);
-}
+!include<"Includes/Clouds.shader">
 const float ShadowTransition = 10.0;
 const float NoShadowsFlag = -1.0;
 const float NoHighlightFlag = -2.0;
 const float FlagEpsilon = 0.1;
-vec3 CalculateColor();
+void CalculateColor();
 
 float when_neq(float x, float y)
 {
@@ -148,25 +129,7 @@ void main()
     ViewNormal = mat3(transpose(inverse(_modelViewMatrix))) * InNormal;
     raw_color = linear_color;
     unitToLight = normalize(LightPosition);
-    worldColor = CalculateColor();
+    CalculateColor();
 }
 
-vec3 CalculateColor()
-{
-    //Lighting
-    vec3 unitNormal = normalize(InNorm.xyz);
-    vec3 unitToCamera = normalize((inverse(_modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - InPos.xyz);
-
-    vec4 InputColor = vec4(raw_color.xyz, 1.0);
-    if (Config - NoHighlightFlag > FlagEpsilon)
-    {
-        InputColor = apply_highlights(InputColor, InPos.xyz);
-    }
-
-    Ambient += Config - NoShadowsFlag < FlagEpsilon ? 0.25 : 0.0;
-    vec4 Rim = rim(InputColor.rgb, LightColor, unitToCamera, unitNormal);
-    vec4 Diffuse = diffuse(unitToLight, unitNormal, LightColor);
-    vec4 realColor = Rim + Diffuse * InputColor;
-
-    return realColor.xyz;
-}
+!include<"Includes/StaticLighting.shader">

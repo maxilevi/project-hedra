@@ -104,7 +104,7 @@ void main()
     vec3 FullLight = clamp(FLightColor + LightColor, vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0));
 
     Color = rim(linear_color.rgb, LightColor, unitToCamera, unitNormal)
-    + (diffuse(unitToLight, unitNormal, LightColor) + diffuse(unitToLight, unitNormal, FLightColor)) * linear_color;
+    + (sun_diffuse(unitToLight, unitNormal, LightColor) + diffuse(unitToLight, unitNormal, FLightColor)) * linear_color;
     //Ambient = 0.25;
 
     InPos = Vertex.xyz;

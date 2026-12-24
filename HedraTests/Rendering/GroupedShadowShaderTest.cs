@@ -23,7 +23,7 @@ uniform float CoordinateScale;
 out float Config;
 out vec4 raw_color, InPos, InNorm, Coords;
 out float Visibility, DitherVisibility, NoiseScaling, use_shadows, shadow_quality;
-out vec3 base_vertex_position, worldColor, unitToLight;
+out vec3 base_vertex_position, worldColor, skyColor, surfaceColor, unitToLight;
 out float pass_height;
 out vec4 pass_botColor, pass_topColor;
 void main() {
@@ -41,6 +41,7 @@ void main() {
     Coords = vec4((p * 1.8 - 0.9) * CoordinateScale + CoordinateOffset, p.y * 0.6, fade);
     Visibility = 0.83; DitherVisibility = 0.7; NoiseScaling = 0.5;
     base_vertex_position = InPos.xyz; worldColor = vec3(0.15,0.25,0.3);
+    skyColor = vec3(0.05,0.08,0.12); surfaceColor = vec3(0.25,0.5,0.75);
     unitToLight = normalize(vec3(0.3,0.7,0.2));
     use_shadows = Enabled; shadow_quality = Quality;
     pass_height = 512.0; pass_botColor = vec4(0.1,0.3,0.6,1); pass_topColor = vec4(0.6,0.7,0.9,1);
@@ -195,6 +196,19 @@ void main() {
             private readonly int _width, _height, _shadowSize;
             public GL Gl => _context.Api;
 
+            /* The current shader with the ungrouped shadow filter, so that only the filter differs. */
+            private static string WithReferenceFilter(string Current, string Reference)
+            {
+                const string filter = "float CalculateShadows()\n{";
+                Current = Current.Replace("\r\n", "\n");
+                Reference = Reference.Replace("\r\n", "\n");
+                var start = Current.IndexOf(filter, StringComparison.Ordinal);
+                var reference = Reference.IndexOf(filter, StringComparison.Ordinal);
+                Assert.Greater(start, 0);
+                Assert.Greater(reference, 0);
+                return Current.Substring(0, start) + Reference.Substring(reference);
+            }
+
             public DrawFixture(int Size, int ShadowSize = 128, int Height = 0)
             {
                 _width = Size; _height = Height == 0 ? Size : Height; _shadowSize = ShadowSize;
@@ -205,7 +219,8 @@ void main() {
                 string Expand(string source) => Regex.Replace(source, "!include<\"([^\"]+)\">", match =>
                     Expand(File.ReadAllText(Path.Combine(shaders, match.Groups[1].Value))));
                 var sources = new[] {
-                    File.ReadAllText(Path.Combine(root.FullName, "HedraTests/Rendering/Fixtures/Static-before-grouped-shadows.frag")),
+                    WithReferenceFilter(File.ReadAllText(Path.Combine(shaders, "Static.frag")),
+                        File.ReadAllText(Path.Combine(root.FullName, "HedraTests/Rendering/Fixtures/Static-before-grouped-shadows.frag"))),
                     File.ReadAllText(Path.Combine(shaders, "Static.frag")) };
                 float* identity = stackalloc float[16] { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
                 for (var i = 0; i < 2; i++)

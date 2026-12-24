@@ -57,6 +57,7 @@ namespace Hedra.Engine.Generation
                 }
                 if (PhysicsMobs > 0) UpdatePhysicsLoad();
                 if (AimBenchmark.Enabled) AimBenchmark.Update();
+                if (LooksBenchmark.Enabled) LooksBenchmark.Update();
                 if (GameSettings.FarViewDistance > 0 && HoldClock.Elapsed.TotalSeconds - _lastFarLog >= 2)
                 {
                     _lastFarLog = HoldClock.Elapsed.TotalSeconds;

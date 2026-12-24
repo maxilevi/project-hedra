@@ -1,7 +1,6 @@
 #version 330 core
 
 !include<"Includes/GammaCorrection.shader">
-!include<"Includes/Lighting.shader">
 
 const int MAX_JOINTS = 64;//max joints allowed in a skeleton
 const int MAX_WEIGHTS = 3;//max number of joints that can affect a vertex
@@ -29,7 +28,6 @@ out vec4 pass_botColor;
 out vec4 pass_topColor;
 out vec3 pass_position;
 out vec4 pass_coords;
-out vec3 pass_lightDir;
 
 const float ShadowTransition = 20.0;
 
@@ -41,6 +39,8 @@ uniform mat4 projectionViewMatrix;
 uniform mat4 ShadowMVP;
 uniform float Alpha;
 uniform vec3 BaseScale;
+uniform vec4 Material;
+uniform float MaterialTime;
 
 void main(void)
 {
@@ -71,26 +71,20 @@ void main(void)
         totalNormal += worldNormal * in_weights[i];
     }
 
+    /* Gel wobbles. The offset only depends on the position, so faces stay joined. */
+    float wobble = Material.y * 0.16;
+    totalLocalPos.x += sin(MaterialTime * 3.1 + totalLocalPos.y * 1.3) * wobble;
+    totalLocalPos.z += cos(MaterialTime * 2.6 + totalLocalPos.y * 1.1) * wobble;
+    totalLocalPos.y += sin(MaterialTime * 3.7 + totalLocalPos.x + totalLocalPos.z) * wobble * 0.6;
+
     float DistanceToCamera = length(vec3(PlayerPosition - totalLocalPos.xyz).xz);
     pass_visibility = clamp((MaxDist - DistanceToCamera) / (MaxDist - MinDist), 0.0, 1.0);
 
     pass_position = totalLocalPos.xyz;
     pass_normal = normalize(totalNormal.xyz);
 
-    vec3 unitNormal = normalize(pass_normal.xyz);
-    vec3 unitToLight = normalize(LightPosition);
-    vec3 unitToCamera = normalize((inverse(_modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - pass_position.xyz);
-
-    vec3 FLightColor = calculate_lights(LightColor, totalLocalPos.xyz);
-    vec4 Rim = rim(linear_color, LightColor, unitToCamera, unitNormal);
-
-    //Diffuse Lighting
-    vec3 FullLightColor = clamp(LightColor + FLightColor, vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 1.0));
-    vec4 Diffuse = diffuse(unitToLight, unitNormal, LightColor * 1.15);
-    vec4 lightDiffuse = diffuse(unitToLight, unitNormal, FLightColor);
-    vec4 final_color = Rim + (Diffuse + lightDiffuse) * vec4(linear_color, 1.0);
-
-    pass_color = vec4(final_color.xyz, Alpha);
+    /* The fragment shader does the lighting. */
+    pass_color = vec4(linear_color, Alpha);
 
     //Shadows Stuff
 

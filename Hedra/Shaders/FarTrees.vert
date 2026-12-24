@@ -3,6 +3,7 @@
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Lighting.shader">
 !include<"Includes/Highlights.shader">
+!include<"Includes/Surface.shader">
 
 layout(location = 0)in vec3 InVertex;
 layout(location = 1)in vec4 InColor;
@@ -29,7 +30,12 @@ out vec3 base_vertex_position;
 out float use_shadows;
 out float shadow_quality;
 out vec3 worldColor;
+out vec3 skyColor;
+out vec3 surfaceColor;
 out vec3 unitToLight;
+out vec3 ViewPosition;
+out vec3 ViewNormal;
+out float cloud_light;
 
 layout(std140) uniform FogSettings {
     vec4 U_BotColor;
@@ -48,11 +54,12 @@ uniform vec3 BakedOffset;
 uniform mat4 TransformationMatrix;
 uniform float MinDitherDistance;
 uniform float MaxDitherDistance;
+!include<"Includes/Clouds.shader">
 const float ShadowTransition = 10.0;
 const float NoShadowsFlag = -1.0;
 const float NoHighlightFlag = -2.0;
 const float FlagEpsilon = 0.1;
-vec3 CalculateColor();
+void CalculateColor();
 
 float when_neq(float x, float y)
 {
@@ -131,6 +138,7 @@ void main()
 
     Vertex = TransformationMatrix * Vertex;
     gl_Position = _modelViewProjectionMatrix * Vertex;
+    cloud_light = CloudShadow > 0.0 ? cloud_shade(Vertex.xz, TimeFancyShadowDistanceUseShadows.x) : 1.0;
 
     use_shadows = when_neq(TimeFancyShadowDistanceUseShadows.w, 0.0) * when_neq(Config, NoShadowsFlag);
     shadow_quality = TimeFancyShadowDistanceUseShadows.w;
@@ -141,27 +149,11 @@ void main()
 
     InPos = Vertex;
     InNorm = vec4(tree_normal, 1.0);
+    ViewPosition = (_modelViewMatrix * Vertex).xyz;
+    ViewNormal = mat3(transpose(inverse(_modelViewMatrix))) * tree_normal;
     raw_color = linear_color;
     unitToLight = normalize(LightPosition);
-    worldColor = CalculateColor();
+    CalculateColor();
 }
 
-vec3 CalculateColor()
-{
-    //Lighting
-    vec3 unitNormal = normalize(InNorm.xyz);
-    vec3 unitToCamera = normalize((inverse(_modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz - InPos.xyz);
-
-    vec4 InputColor = vec4(raw_color.xyz, 1.0);
-    if (Config - NoHighlightFlag > FlagEpsilon)
-    {
-        InputColor = apply_highlights(InputColor, InPos.xyz);
-    }
-
-    Ambient += Config - NoShadowsFlag < FlagEpsilon ? 0.25 : 0.0;
-    vec4 Rim = rim(InputColor.rgb, LightColor, unitToCamera, unitNormal);
-    vec4 Diffuse = diffuse(unitToLight, unitNormal, LightColor);
-    vec4 realColor = Rim + Diffuse * InputColor;
-
-    return realColor.xyz;
-}
+!include<"Includes/StaticLighting.shader">

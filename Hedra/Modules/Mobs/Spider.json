@@ -21,6 +21,7 @@
     }
   ],
   "Model": {
+    "Material": { "Shine": 0.55 },
     "Path": "$DataFile$/Assets/Chr/SpiderIdle.dae",
     "Scale": 1.75,
     "IdleAnimations": [

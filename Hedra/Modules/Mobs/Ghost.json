@@ -15,6 +15,7 @@
     }
   ],
   "Model": {
+    "Material": { "Shine": 0.05, "Glow": 0.8 },
     "Handler": "Ghost",
     "AlignWithTerrain": false,
     "Path": "$DataFile$/Assets/Chr/Mob/Ghost/GhostIdle.dae",

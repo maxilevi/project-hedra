@@ -16,6 +16,7 @@
   ],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 0.3 },
     "Path": "$DataFile$/Assets/Chr/SnakeIdle.dae",
     "Scale": 3.0,
     "IdleAnimations": [
