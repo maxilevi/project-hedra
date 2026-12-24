@@ -65,12 +65,15 @@ namespace Hedra.Engine.Rendering.Frustum
             UpdateFrustum();
         }
 
+        /// <summary>Degrees added to the field of view, e.g. while sprinting.</summary>
+        public static float FieldOfViewKick { get; set; }
+
         public static void BuildFrustum(Matrix4x4 View)
         {
             var aspect = GameSettings.RenderWidth / (float)GameSettings.RenderHeight;
             ModelViewMatrix = View;
             ProjectionMatrix =
-                Matrix4x4.CreatePerspectiveFieldOfView(GameSettings.FieldOfView * Mathf.Radian, aspect, ZNear, ZFar);
+                Matrix4x4.CreatePerspectiveFieldOfView((GameSettings.FieldOfView + FieldOfViewKick) * Mathf.Radian, aspect, ZNear, ZFar);
             UpdateFrustum();
         }
 

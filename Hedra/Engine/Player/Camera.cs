@@ -118,6 +118,11 @@ namespace Hedra.Engine.Player
                 entered = true;
             }
 
+            /* Widen the view a little while sprinting so speed is felt, easing in and out. */
+            var kick = _player.IsSprinting && _player.IsMoving && !GameManager.InStartMenu ? 7f : 0f;
+            Culling.FieldOfViewKick = Mathf.Lerp(Culling.FieldOfViewKick, kick,
+                Math.Min(1f, Time.IndependentDeltaTime * 6f));
+
             BuildCameraMatrix();
             Culling.BuildFrustum(ModelViewMatrix);
         }

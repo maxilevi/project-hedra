@@ -200,7 +200,9 @@ namespace Hedra.Engine.Bullet
         {
             var deltaTime = Timestep;
             _speedMultiplier = Mathf.Lerp(_speedMultiplier,
-                NormalSpeedModifier * (Parent.IsAttacking ? Parent.AttackingSpeedModifier : 1), deltaTime * 2f);
+                NormalSpeedModifier * (Parent.IsAttacking ? Parent.AttackingSpeedModifier : 1),
+                /* Back to full speed within a fraction of a second after an attack; at 2 it took about 1.5 s. */
+                Math.Min(1f, deltaTime * 12f));
             if (_mainInformation.IsInSimulation)
                 HandleFallDamage(deltaTime);
             HandleIsMoving();

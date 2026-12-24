@@ -4,7 +4,7 @@
   "FirstSpecializationTree": "Scout",
   "SecondSpecializationTree": "Hunter",
   "Logo": "$DataFile$/Assets/UI/ArcherLogo.png",
-  "BaseSpeed": 1.5,
+  "BaseSpeed": 1.72,
   "StartingItems": [
     {
       "Name": "CommonWoodenBow",
@@ -23,7 +23,7 @@
   "AttackResistance": 0.95,
   "MaxStamina": 115,
   "BaseDamage": 7.5,
-  "AttackingSpeedModifier": 0.125,
+  "AttackingSpeedModifier": 0.7,
   "BaseHealthPerLevel": 8.0,
   "BaseManaPerLevel": 9.0,
   "BaseHealth": 97.0,

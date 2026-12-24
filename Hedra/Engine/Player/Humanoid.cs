@@ -41,7 +41,7 @@ namespace Hedra.Engine.Player
         public const int MaxLevel = 99;
         public const int MaxConsecutiveHits = 45;
         public const float DefaultDodgeCost = 25;
-        public const float SprintingSpeed = 0.25f;
+        public const float SprintingSpeed = 0.6f;
         public const float SprintingCost = 7.5f;
         private readonly Timer _consecutiveHitsTimer;
         private ClassDesign _class;
@@ -70,7 +70,7 @@ namespace Hedra.Engine.Player
             DodgeCost = DefaultDodgeCost;
             AttackPower = 1f;
             Speed = BaseSpeed;
-            BaseAttackSpeed = .75f;
+            BaseAttackSpeed = 1f;
             Physics.OnMove += OnMove;
             _damageHandler = new DamageComponent(this);
             AddComponent(_damageHandler);
