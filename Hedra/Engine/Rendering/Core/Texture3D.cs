@@ -12,7 +12,7 @@ namespace Hedra.Engine.Rendering.Core
 
             Renderer.ActiveTexture(TextureUnit.Texture0);
             Renderer.BindTexture(TextureTarget.Texture3D, Id);
-            Renderer.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.Rgb32f, Width, Height, Depth, 0,
+            Renderer.TexImage3D(TextureTarget.Texture3D, 0, PixelInternalFormat.R32f, Width, Height, Depth, 0,
                 PixelFormat.Red, PixelType.Float, Data);
             Renderer.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMinFilter,
                 (int)TextureMinFilter.Nearest);

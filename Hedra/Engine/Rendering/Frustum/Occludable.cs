@@ -39,6 +39,13 @@ namespace Hedra.Engine.Rendering.Frustum
         private static Shader Passthrough { get; }
 
         private bool _discardPendingResult;
+        // Visible objects only need re-testing occasionally (hiding them late costs nothing),
+        // while hidden ones re-test every frame so they reappear without delay.
+        private const int VisibleRetestInterval = 4;
+        private static readonly bool StaggerVisible = Environment.GetEnvironmentVariable("HEDRA_EXP_OCC_ALL") != "1";
+        private static int _frame;
+        private static int _nextPhase;
+        private readonly int _phase = _nextPhase++ % VisibleRetestInterval;
 
         public bool Occluded
         {
@@ -91,6 +98,7 @@ namespace Hedra.Engine.Rendering.Frustum
                 }
             }
 
+            if (StaggerVisible && _state == OcclusionState.Visible && _frame % VisibleRetestInterval != _phase) return;
             if (_state != OcclusionState.Waiting && !GameSettings.LockFrustum)
             {
                 _state = OcclusionState.Waiting;
@@ -112,6 +120,7 @@ namespace Hedra.Engine.Rendering.Frustum
 
         public static void Bind()
         {
+            _frame++;
             Renderer.ColorMask(false, false, false, false);
             Renderer.DepthMask(false);
             Renderer.Disable(EnableCap.CullFace);

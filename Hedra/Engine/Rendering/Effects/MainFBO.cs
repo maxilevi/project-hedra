@@ -38,6 +38,7 @@ namespace Hedra.Engine.Rendering.Effects
         {
             DefaultShader = Shader.Build("Shaders/GUI.vert", "Shaders/GUI.frag");
             FXAAShader = Shader.Build("Shaders/GUI.vert", "Shaders/FXAA.frag");
+            SSRCompositeShader = Shader.Build("Shaders/GUI.vert", "Shaders/SSRComposite.frag");
         }
 
         public MainFBO()
@@ -59,6 +60,7 @@ namespace Hedra.Engine.Rendering.Effects
 
         public static Shader DefaultShader { get; }
         public static Shader FXAAShader { get; }
+        private static Shader SSRCompositeShader { get; }
         public bool Enabled { get; set; }
         public bool DirectPresentation { get; set; } = true;
 
@@ -136,9 +138,6 @@ namespace Hedra.Engine.Rendering.Effects
                 // Both SSAO shaders write alpha one and replace their targets.
                 Renderer.Disable(EnableCap.Blend);
 
-                Renderer.ActiveTexture(TextureUnit.Texture0);
-                Renderer.BindTexture(TextureTarget.Texture2D, Ssao.FirstPass.TextureId[1]);
-
                 Renderer.ActiveTexture(TextureUnit.Texture1);
                 Renderer.BindTexture(TextureTarget.Texture2D, Ssao.FirstPass.TextureId[2]);
 
@@ -153,10 +152,14 @@ namespace Hedra.Engine.Rendering.Effects
                 kernel.Unbind();
 
                 FrameGpuProfiler.Mark("ssao-composition");
-                if (present) { DrawFBO.Unbind(); Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight); Renderer.Disable(EnableCap.DepthTest); }
+                if (present) { DrawFBO.Unbind(); DrawManager.ClearScreenIfPending(); Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight); Renderer.Disable(EnableCap.DepthTest); }
                 else DrawFBO.Bind();
                 Ssao.SecondPassShader.Bind();
                 Renderer.Uniform1(Ssao.PresentUniform, present ? 1 : 0);
+
+                // Bound first so the active unit stays where the following code expects it.
+                Renderer.ActiveTexture(TextureUnit.Texture2);
+                Renderer.BindTexture(TextureTarget.Texture2D, Ssao.DepthPass.TextureId[0]);
 
                 //Firstpass output
                 Renderer.ActiveTexture(TextureUnit.Texture0);
@@ -167,6 +170,7 @@ namespace Hedra.Engine.Rendering.Effects
 
                 Renderer.Uniform1(Ssao.AOSampler, 0);
                 Renderer.Uniform1(Ssao.ColorSampler, 1);
+                Renderer.Uniform1(Ssao.DepthSampler, 2);
                 
                 DrawManager.UIRenderer.DrawQuad();
                 
@@ -276,26 +280,39 @@ namespace Hedra.Engine.Rendering.Effects
             // this frame's completed effect rather than the previous final FBO.
             if (GameSettings.Bloom && deferBloom) Bloom.Pass(FinalFbo, AdditiveFbo);
 
-            if (GameSettings.UseSSR)
+            // Rebinding the G-buffer loads and stores every attachment; skip it without water.
+            WorldRenderer.ResetWaterCommands();
+            if (GameSettings.UseSSR && WorldRenderer.HasWaterToDraw(World.DrawingChunks))
             {
                 FrameGpuProfiler.Mark("water-geometry");
                 Ssao.FirstPass.Bind(false);
                 World.Draw(WorldRenderType.Water);
                 Ssao.FirstPass.Unbind();
+            }
 
+            // Only water marks pixels as reflective; without water the reflections are all zero.
+            if (GameSettings.UseSSR && WorldRenderer.WaterCommandsDrawn != 0)
+            {
                 FrameGpuProfiler.Mark("reflections");
                 SSR.Pass(WaterFbo, SSRFBO);
                 FrameGpuProfiler.Mark("reflection-composition");
-                Default.Bind();
-                DefaultShader.Bind();
-                DrawQuad(FinalFbo.TextureId[0], SSRFBO.TextureId[0]);
-                DefaultShader.Unbind();
-                Default.Unbind();
-
-                FinalFbo.Bind();
-                DefaultShader.Bind();
-                DrawQuad(Default.TextureId[0]);
-                DefaultShader.Unbind();
+                // Add the reflections onto the final image in place instead of
+                // composing into Default and copying back.
+                FinalFbo.Bind(false);
+                Renderer.Disable(EnableCap.DepthTest);
+                Renderer.Enable(EnableCap.Blend);
+                Renderer.BlendFunc(BlendingFactor.One, BlendingFactor.One);
+                SSRCompositeShader.Bind();
+                Renderer.ActiveTexture(TextureUnit.Texture0);
+                Renderer.BindTexture(TextureTarget.Texture2D, SSRFBO.TextureId[0]);
+                SSRCompositeShader["Reflections"] = 0;
+                SSRCompositeShader["Scale"] = Vector2.One;
+                SSRCompositeShader["Position"] = Vector2.Zero;
+                DrawManager.UIRenderer.DrawQuad();
+                SSRCompositeShader.Unbind();
+                Renderer.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                Renderer.Disable(EnableCap.Blend);
+                Renderer.Enable(EnableCap.DepthTest);
                 FinalFbo.Unbind();
             }
 
@@ -304,6 +321,7 @@ namespace Hedra.Engine.Rendering.Effects
             }
 
             FrameGpuProfiler.Mark("final-copy-fxaa");
+            if (Renderer.FBOBound == 0) DrawManager.ClearScreenIfPending();
             Culling.SetViewport(GameSettings.DeviceWidth, GameSettings.DeviceHeight);
             if (!present && GameSettings.FXAA)
                 DrawFXAAQuad(FinalFbo.TextureId[0], GameSettings.Bloom ? AdditiveFbo.TextureId[0] : 0);

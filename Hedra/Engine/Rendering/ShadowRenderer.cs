@@ -71,7 +71,27 @@ namespace Hedra.Engine.Rendering
                     invertedLight);
 
             DepthView = Matrix4x4.CreateLookAt(normalizedLight + position, position, Vector3.UnitY);
-            ShadowMvp = DepthView * DepthProj;
+            _pendingMvp = DepthView * DepthProj;
+        }
+
+        /*
+         * The map only holds static terrain and the light moves slowly, so it is redrawn
+         * every other frame (culling included). Lookups keep using the matrix the map was
+         * drawn with (ShadowMvp only changes when the map is redrawn), so the map and its
+         * lookups never disagree.
+         */
+        private static readonly int RenderInterval = int.TryParse(System.Environment.GetEnvironmentVariable("HEDRA_SHADOW_INTERVAL"), out var every) ? System.Math.Max(1, every) : 2;
+        private static Matrix4x4 _pendingMvp;
+        private static bool _mapValid;
+        private static int _frame;
+
+        /// <summary>Whether the shadow map is redrawn this frame.</summary>
+        public static bool RenderThisFrame { get; private set; } = true;
+
+        public static void BeginFrame()
+        {
+            _frame++;
+            RenderThisFrame = !_mapValid || _frame % RenderInterval == 0;
         }
 
         public static void Bind()
@@ -80,6 +100,8 @@ namespace Hedra.Engine.Rendering
             ShadowFbo.Bind();
 
             UpdateMatrices();
+            ShadowMvp = _pendingMvp;
+            _mapValid = true;
 
             Shader.Bind();
             Shader["Time"] = Time.AccumulatedFrameTime;
@@ -100,6 +122,7 @@ namespace Hedra.Engine.Rendering
         public static void SetQuality(int Quality)
         {
             Log.WriteLine($"Setting shadow quality to {Quality}");
+            _mapValid = false;
             ShadowFbo?.Dispose();
             Vector2 size;
             switch (Quality)

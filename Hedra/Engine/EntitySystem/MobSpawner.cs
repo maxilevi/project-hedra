@@ -47,8 +47,12 @@ namespace Hedra.Engine.EntitySystem
         public float SpawnChance { get; set; } = .8f;
         public bool Enabled { get; set; }
 
+        // Benchmarks can turn ambient spawns off so every run measures the same scene.
+        private static readonly bool BenchmarkNoSpawns = Environment.GetEnvironmentVariable("HEDRA_BENCHMARK_NO_SPAWNS") == "1";
+
         public virtual void Update()
         {
+            if (BenchmarkNoSpawns) return;
 #if !DEBUG
             if(MobCap == 0)
             {

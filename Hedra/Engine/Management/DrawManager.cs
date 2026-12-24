@@ -124,20 +124,26 @@ namespace Hedra.Engine.Management
             World.CullTest();
         }
 
+        private static readonly string Skip = "," + (Environment.GetEnvironmentVariable("HEDRA_EXP_SKIP") ?? "") + ",";
+        private static bool Skipped(string Name) => Skip.Contains("," + Name + ",");
+
         private static void BulkDraw()
         {
             FrameGpuProfiler.Mark("sky");
-            SkyManager.Draw();
-            World.Draw(WorldRenderType.StaticAndInstance);
+            if (!Skipped("sky")) SkyManager.Draw();
+            if (!Skipped("world")) World.Draw(WorldRenderType.StaticAndInstance);
             FrameGpuProfiler.Mark("occlusion");
-            World.OccludeTest();
+            if (!Skipped("occ")) World.OccludeTest();
+            FrameGpuProfiler.Mark("sky-behind");
+            SkyManager.DrawBehindScene();
             FrameGpuProfiler.Mark("entities");
+            if (Skipped("rest")) return;
 
             var drawedObjects = 0;
             var drawedCullableObjects = 0;
             lock (Lock)
             {
-                for (var i = DrawFunctions.Count - 1; i > -1; i--)
+                for (var i = Skipped("entities") ? -1 : DrawFunctions.Count - 1; i > -1; i--)
                 {
                     if (DrawFunctions[i] == null) continue;
 
@@ -159,7 +165,7 @@ namespace Hedra.Engine.Management
             FrameGpuProfiler.Mark("object-meshes");
             lock (ObjectMeshLock)
             {
-                ObjectMeshBuffer.DrawBatched(ObjectMeshes);
+                if (!Skipped("objects")) ObjectMeshBuffer.DrawBatched(ObjectMeshes);
             }
 
             FrameGpuProfiler.Mark("particles-and-transparency");
@@ -192,9 +198,25 @@ namespace Hedra.Engine.Management
             DrawCalls = drawedObjects + UIRenderer.DrawCount + worldCalls;
         }
 
+        /*
+         * Clearing the screen at the start of the frame and then rendering offscreen makes the
+         * GPU store the cleared screen and load it back for the final pass. Deferring the clear
+         * to just before the first screen draw keeps it in the same pass.
+         */
+        public static bool ScreenClearPending { get; set; }
+
+        public static void ClearScreenIfPending()
+        {
+            if (!ScreenClearPending) return;
+            ScreenClearPending = false;
+            Renderer.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit | ClearBufferMask.StencilBufferBit);
+        }
+
         public static void Draw()
         {
             VertsCount = 0;
+            Player.Inventory.InventoryItemRenderer.PrepareFrame();
+            ShadowRenderer.BeginFrame();
             if (MainBuffer.Enabled || _refreshBuffer)
             {
                 FrameGpuProfiler.Mark("world-scene");
@@ -205,10 +227,11 @@ namespace Hedra.Engine.Management
                 _refreshBuffer = false;
             }
 
-            MainBuffer.Draw();
+            if (!Skipped("post")) MainBuffer.Draw();
 
+            ClearScreenIfPending();
             FrameGpuProfiler.Mark("ui");
-            UIRenderer.Draw();
+            if (!Skipped("ui")) UIRenderer.Draw();
 
             MainBuffer.Clear();
 

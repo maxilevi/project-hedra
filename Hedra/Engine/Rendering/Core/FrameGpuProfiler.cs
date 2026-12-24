@@ -21,8 +21,59 @@ namespace Hedra.Engine.Rendering.Core
         private static int _frame;
         private static bool _sampling;
 
+        // Whole-frame GPU time: one query around every frame's rendering. Stage queries
+        // split the GPU's work, so this mode only runs when they are off.
+        private static readonly bool FrameEnabled = !Enabled && Environment.GetEnvironmentVariable("HEDRA_GPU_FRAME") == "1";
+        private static readonly Queue<uint> FramePending = new();
+        private static readonly Stack<uint> FrameAvailable = new();
+        private static readonly List<double> FrameSamples = new();
+        private static uint _frameQuery;
+
+        // CPU time between stage marks, for the same labels.
+        private static readonly bool CpuEnabled = Environment.GetEnvironmentVariable("HEDRA_CPU_PROFILE") == "1";
+        private static readonly Dictionary<string, long> CpuTicks = new();
+        private static readonly Stopwatch CpuClock = Stopwatch.StartNew();
+        private static string _cpuLabel;
+        private static long _cpuStart;
+        private static int _cpuFrames;
+
+        private static void CpuMark(string Label)
+        {
+            var now = Stopwatch.GetTimestamp();
+            if (_cpuLabel != null)
+            {
+                CpuTicks.TryGetValue(_cpuLabel, out var ticks);
+                CpuTicks[_cpuLabel] = ticks + now - _cpuStart;
+            }
+            _cpuLabel = Label;
+            _cpuStart = now;
+        }
+
+        private static void CpuEndFrame()
+        {
+            CpuMark(null);
+            _cpuFrames++;
+            if (CpuClock.Elapsed.TotalSeconds < 5) return;
+            var parts = new List<string>();
+            foreach (var pair in CpuTicks)
+                parts.Add($"{pair.Key}={pair.Value * 1000.0 / Stopwatch.Frequency / _cpuFrames:F3}");
+            Log.WriteLine($"CPU_STAGE frames={_cpuFrames} paused={GameSettings.Paused} {string.Join(" ", parts)}");
+            CpuTicks.Clear();
+            _cpuFrames = 0;
+            CpuClock.Restart();
+        }
+
         public static void BeginFrame()
         {
+            if (CpuEnabled) CpuMark("frame-start");
+            if (FrameEnabled && Renderer.Provider is GLProvider frameProvider)
+            {
+                _gl = frameProvider.NativeApi;
+                DrainFrames();
+                _frameQuery = FrameAvailable.Count == 0 ? _gl.GenQuery() : FrameAvailable.Pop();
+                _gl.BeginQuery(QueryTarget.TimeElapsed, _frameQuery);
+                return;
+            }
             if (!Enabled || Renderer.Provider is not GLProvider provider) return;
             _gl = provider.NativeApi;
             Drain();
@@ -41,6 +92,7 @@ namespace Hedra.Engine.Rendering.Core
 
         public static void EndUpdate()
         {
+            if (CpuEnabled) CpuMark(null);
             if (!Enabled || _gl == null) return;
             EndSegment(); _sampling = false;
             Drain();
@@ -48,6 +100,7 @@ namespace Hedra.Engine.Rendering.Core
 
         public static void Mark(string Label)
         {
+            if (CpuEnabled) CpuMark(Label);
             if (!Enabled || !_sampling) return;
             EndSegment();
             _query = Available.Count == 0 ? _gl.GenQuery() : Available.Pop();
@@ -63,8 +116,34 @@ namespace Hedra.Engine.Rendering.Core
             _query = 0;
         }
 
+        private static void DrainFrames()
+        {
+            while (FramePending.Count != 0)
+            {
+                var next = FramePending.Peek();
+                _gl.GetQueryObject(next, QueryObjectParameterName.QueryResultAvailable, out uint ready);
+                if (ready == 0) break;
+                _gl.GetQueryObject(next, QueryObjectParameterName.QueryResult, out ulong ns);
+                FramePending.Dequeue(); FrameAvailable.Push(next);
+                FrameSamples.Add(ns / 1_000_000.0);
+            }
+        }
+
         public static void EndFrame()
         {
+            if (CpuEnabled) CpuEndFrame();
+            if (FrameEnabled && _frameQuery != 0)
+            {
+                _gl.EndQuery(QueryTarget.TimeElapsed);
+                FramePending.Enqueue(_frameQuery);
+                _frameQuery = 0;
+                if (Clock.Elapsed.TotalSeconds < 5 || FrameSamples.Count == 0) return;
+                FrameSamples.Sort();
+                Log.WriteLine($"GPU_FRAME median_ms={FrameSamples[FrameSamples.Count / 2]:F3} p90_ms={FrameSamples[FrameSamples.Count * 9 / 10]:F3} samples={FrameSamples.Count} paused={GameSettings.Paused}");
+                FrameSamples.Clear();
+                Clock.Restart();
+                return;
+            }
             if (!Enabled || _gl == null) return;
             EndSegment(); _sampling = false;
             Drain();

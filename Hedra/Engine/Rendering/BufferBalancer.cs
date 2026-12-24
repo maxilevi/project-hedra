@@ -72,18 +72,35 @@ namespace Hedra.Engine.Rendering
             return buffer;
         }
 
-        public void Draw(Dictionary<Vector2, Chunk> ToDraw)
+        // Profiling counters (read and reset by the frame profiler).
+        public static long IndicesDrawn, ShadowIndicesDrawn, CommandsDrawn;
+
+        /// <returns>The number of draw commands issued.</returns>
+        public bool AnyDrawable(Dictionary<Vector2, Chunk> ToDraw)
         {
+            for (var i = 0; i < _buffers.Length; i++)
+                if (_buffers[i].AnyDrawable(ToDraw)) return true;
+            return false;
+        }
+
+        public int Draw(Dictionary<Vector2, Chunk> ToDraw)
+        {
+            var commands = 0;
             for (var i = 0; i < _buffers.Length; i++)
             {
                 var B = _buffers[i];
                 B.Bind();
                 B.BindIndices();
+                var drawCount = B.BuildCounts(ToDraw);
+                for (var c = 0; c < drawCount; c++) IndicesDrawn += B.Counts[c];
+                CommandsDrawn += drawCount;
+                commands += drawCount;
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, B.Counts, DrawElementsType.UnsignedInt, B.Offsets,
-                    B.BuildCounts(ToDraw));
+                    drawCount);
                 B.UnbindIndices();
                 B.Unbind();
             }
+            return commands;
         }
 
         public void DrawShadows(Dictionary<Vector2, Chunk> ShadowDraw, ref IntPtr[] ShadowOffsets,
@@ -95,6 +112,7 @@ namespace Hedra.Engine.Rendering
                 Renderer.DisableVertexAttribArray(2);
                 _buffers[i].BindIndices();
                 var shadowCount = _buffers[i].BuildCounts(ShadowDraw, ref ShadowOffsets, ref ShadowCounts);
+                for (var c = 0; c < shadowCount; c++) ShadowIndicesDrawn += ShadowCounts[c];
                 Renderer.MultiDrawElements(PrimitiveType.Triangles, ShadowCounts, DrawElementsType.UnsignedInt,
                     ShadowOffsets, shadowCount);
                 _buffers[i].UnbindIndices();

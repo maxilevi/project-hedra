@@ -256,5 +256,10 @@ namespace Hedra.Engine.EnvironmentSystem
         {
             Sky.Draw();
         }
+
+        public static void DrawBehindScene()
+        {
+            Sky.DrawDeferred();
+        }
     }
 }

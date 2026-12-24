@@ -20,6 +20,8 @@ in float use_shadows;
 in float shadow_quality;
 in vec3 worldColor;
 in vec3 unitToLight;
+in vec3 ViewPosition;
+in vec3 ViewNormal;
 
 layout(location = 0)out vec4 OutColor;
 layout(location = 1)out vec4 OutPosition;
@@ -52,6 +54,7 @@ float CalculateShadows();
 
 void main()
 {
+#ifndef HEDRA_NO_DISCARD
     if (Visibility < 0.005)
     {
         discard;
@@ -64,6 +67,7 @@ void main()
     {
         if (DitherVisibility - ditherMat[int(gl_FragCoord.x) % 4][int(gl_FragCoord.y) % 4] < 0.0) discard;
     }
+#endif
 
     vec3 FLightColor = calculate_lights(LightColor, InPos.xyz);
     vec3 point_light_color = diffuse(normalize(unitToLight), normalize(InNorm.xyz), FLightColor).rgb;
@@ -87,11 +91,9 @@ void main()
     else
     {
         float ditherVisibility = (Dither ? DitherVisibility : 1.0);
-        mat3 NormalMat = mat3(transpose(inverse(_modelViewMatrix)));
-        vec3 transformedPosition = (_modelViewMatrix * vec4(InPos.xyz, 1.0)).xyz;
-        OutPosition = vec4(transformedPosition, gl_FragCoord.z) * ditherVisibility;
+        OutPosition = vec4(ViewPosition, gl_FragCoord.z) * ditherVisibility;
         OutColor = NewColor;
-        OutNormal = vec4(NormalMat * InNorm.xyz, 0.0) * ditherVisibility;
+        OutNormal = vec4(ViewNormal, 0.0) * ditherVisibility;
     }
     OutViewDepth = vec4(OutPosition.zzz, OutPosition.w);
 }

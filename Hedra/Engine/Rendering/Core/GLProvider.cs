@@ -357,6 +357,12 @@ namespace Hedra.Engine.Rendering.Core
             EnsureNoErrors();
         }
 
+        public void DepthFunc(Hedra.Engine.Windowing.DepthFunction Func)
+        {
+            _gl.DepthFunc((Silk.NET.OpenGL.DepthFunction)Func);
+            EnsureNoErrors();
+        }
+
         public void DepthMask(bool Flag)
         {
             _gl.DepthMask(Flag);

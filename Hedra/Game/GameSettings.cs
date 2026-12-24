@@ -192,8 +192,15 @@ namespace Hedra.Game
             set => Program.GameWindow.VSync = value;
         }
 
+        // Developer/benchmark overrides ("SSAO=False,FXAA=False"), applied after the settings
+        // file and never written back to it.
+        private static readonly string[] Overrides =
+            (Environment.GetEnvironmentVariable("HEDRA_SETTINGS_OVERRIDE") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
         public static void Save(string Path)
         {
+            if (Overrides.Length != 0) return;
             var builder = new StringBuilder();
             var properties = GatherProperties();
             for (var i = 0; i < properties.Length; i++)
@@ -232,9 +239,9 @@ namespace Hedra.Game
         {
             try
             {
-                if (File.Exists(Path))
+                if (File.Exists(Path) || Overrides.Length != 0)
                 {
-                    var lines = File.ReadAllLines(Path);
+                    var lines = (File.Exists(Path) ? File.ReadAllLines(Path) : Array.Empty<string>()).Concat(Overrides).ToArray();
                     var properties = GatherProperties();
                     for (var i = 0; i < lines.Length; i++)
                     {

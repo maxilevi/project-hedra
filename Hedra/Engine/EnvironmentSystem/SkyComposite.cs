@@ -17,7 +17,7 @@ namespace Hedra.Engine.EnvironmentSystem
         internal static bool CanDraw(Vector4 Top, Vector4 Bottom, float Height, float DayFactor, float Daytime)
         {
             var target = DrawManager.MainBuffer?.Ssao?.FirstPass;
-            if (target == null || Renderer.FBOBound != target.Id || target.Formats[0] != PixelInternalFormat.Rgba32f ||
+            if (target == null || Renderer.FBOBound != target.Id || target.Formats[0] != PixelInternalFormat.Rgba32f && target.Formats[0] != PixelInternalFormat.Rgba16f ||
                 !InUnitRange(Top) || !InUnitRange(Bottom) || !float.IsFinite(Height) || Height <= 0 ||
                 !(DayFactor >= 0 && DayFactor <= 1 && Daytime >= 0 && Daytime <= 2)) return false;
             var projection = Culling.ProjectionMatrix;
@@ -53,13 +53,21 @@ namespace Hedra.Engine.EnvironmentSystem
         private static bool InUnitRange(Vector4 Color) => Color.X >= 0 && Color.X <= 1 && Color.Y >= 0 && Color.Y <= 1 &&
             Color.Z >= 0 && Color.Z <= 1 && Color.W >= 0 && Color.W <= 1;
 
-        internal void Draw(SkyOverlay Stars, SkyOverlay Sun, Vector4 Top, Vector4 Bottom, float Height)
+        internal void Draw(SkyOverlay Stars, SkyOverlay Sun, Vector4 Top, Vector4 Bottom, float Height, bool Behind = false)
         {
             Matrix4x4.Invert(Sun.TransformationMatrix, out var sunInverse);
             Renderer.ActiveTexture(TextureUnit.Texture1);
             var previousCube = (uint)Renderer.GetInteger(GetPName.TextureBindingCubeMap);
-            Renderer.Disable(EnableCap.DepthTest); Renderer.Disable(EnableCap.Blend);
+            Renderer.Disable(EnableCap.Blend);
+            if (Behind)
+            {
+                Renderer.Enable(EnableCap.DepthTest);
+                Renderer.DepthFunc(DepthFunction.Lequal);
+                Renderer.DepthMask(false);
+            }
+            else Renderer.Disable(EnableCap.DepthTest);
             _shader.Bind();
+            _shader.SetUniform("Behind", Behind ? 1 : 0);
             _shader.SetUniform("mvp", Culling.ModelViewMatrix.ClearTranslation() * Culling.ProjectionMatrix);
             _shader.SetUniform("trans_matrix", Matrix4x4.CreateScale(4));
             _shader.SetUniform("SunInverseRotation", sunInverse);
@@ -73,6 +81,11 @@ namespace Hedra.Engine.EnvironmentSystem
             Renderer.ActiveTexture(TextureUnit.Texture1); Renderer.BindTexture(TextureTarget.TextureCubeMap, previousCube);
             Renderer.ActiveTexture(TextureUnit.Texture0);
             _shader.Unbind();
+            if (Behind)
+            {
+                Renderer.DepthMask(true);
+                Renderer.DepthFunc(DepthFunction.Less);
+            }
             Renderer.Enable(EnableCap.DepthTest); Renderer.Enable(EnableCap.CullFace);
         }
 
