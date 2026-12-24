@@ -9,6 +9,7 @@ using Hedra.EntitySystem;
 using Hedra.Localization;
 using Hedra.Numerics;
 using Hedra.Rendering;
+using Hedra.WeaponSystem;
 using Hedra.Sound;
 using Hedra.WorldObjects;
 
@@ -48,27 +49,23 @@ namespace Hedra.Engine.SkillSystem.Rogue.Ninja
 
         private void ThrowAll()
         {
-            var direction = User.View.LookingDirection;
-            var left = direction.Xz().PerpendicularLeft().ToVector3() + Vector3.UnitY * direction.Y;
-            var right = direction.Xz().PerpendicularRight().ToVector3() + Vector3.UnitY * direction.Y;
-            var defaultForce = Vector3.UnitY * .05f;
-            Throw(left * .25f + direction * .75f + defaultForce);
-            TaskScheduler.After(.15f,
-                () => Throw(direction + defaultForce)
-            );
-            TaskScheduler.After(.25f,
-                () => Throw(right * .25f + direction * .75f + defaultForce)
-            );
+            Throw(-14f);
+            TaskScheduler.After(.15f, () => Throw(0f));
+            TaskScheduler.After(.25f, () => Throw(14f));
         }
 
-        private void Throw(Vector3 Direction)
+        private void Throw(float Degrees)
         {
             var weaponData = KnifeModel.Clone().Scale(Vector3.One * 1.35f).RotateX(90);
             var startingLocation = User.Model.LeftWeaponPosition;
 
             var weaponProj = new Projectile(User, startingLocation, weaponData)
             {
-                Propulsion = Direction * 3.0f,
+                Target = startingLocation + Vector3.Transform(Aim.PointFor(User) - startingLocation,
+                    Matrix4x4.CreateRotationY(Degrees * Mathf.Radian)),
+                LaunchSpeed = 160f,
+                GravityScale = .5f,
+                HitMargin = Aim.HitMargin,
                 Lifetime = 5f
             };
             weaponProj.HitEventHandler += delegate(Projectile Sender, IEntity Hit)

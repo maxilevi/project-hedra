@@ -73,6 +73,8 @@ namespace Hedra.WeaponSystem
         public ObjectMesh[] Meshes { get; private set; }
         public VertexData MeshData { get; }
         public virtual bool IsChargeable => false;
+        /* Seconds until a held attack reaches full power. */
+        public virtual float FullChargeTime => 4.5f;
         public bool IsCharging { protected get; set; }
         public Animation AttackStanceAnimation { get; private set; }
         public Animation ChargeStanceAnimation { get; private set; }

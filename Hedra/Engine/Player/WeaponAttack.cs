@@ -23,8 +23,6 @@ namespace Hedra.Engine.Player
     /// </summary>
     public class WeaponAttack : BaseSkill<IPlayer>
     {
-        private const float BaseChargeTime = 2.0f;
-        private const float ExtraChargeTime = 2.5f;
         private static readonly uint Default = Graphics2D.LoadFromAssets("Assets/Skills/HolderSkill.png");
         private readonly ShiverAnimation _shiverAnimation;
         private float _chargeTime;
@@ -57,6 +55,7 @@ namespace Hedra.Engine.Player
         }
 
         protected override bool ShouldDisable => !CanUse();
+        private float FullChargeTime => Math.Max(.1f, User.LeftWeapon.FullChargeTime);
         private bool ShouldCharge => AttackType.Secondary == _type || User is { LeftWeapon.IsChargeable: true };
         public override uint IconId => _textureId;
 
@@ -89,7 +88,7 @@ namespace Hedra.Engine.Player
             }
             else if (_isCharging)
             {
-                var charge = _chargeTime / (BaseChargeTime + ExtraChargeTime);
+                var charge = _chargeTime / FullChargeTime;
                 var options = new AttackOptions
                 {
                     Charge = Math.Min(charge * (1 + User.Sorcery / 100f), 1f),
@@ -125,8 +124,11 @@ namespace Hedra.Engine.Player
             {
                 User.LeftWeapon.InAttackStance = true;
                 User.Movement.Orientate();
-                _chargeTime = Math.Min(_chargeTime + Time.DeltaTime, BaseChargeTime + ExtraChargeTime);
-                Charge = _chargeTime / (BaseChargeTime + ExtraChargeTime);
+                var wasFull = Charge >= 1f;
+                _chargeTime = Math.Min(_chargeTime + Time.DeltaTime, FullChargeTime);
+                Charge = _chargeTime / FullChargeTime;
+                if (!wasFull && Charge >= 1f && !User.LeftWeapon.IsMelee)
+                    SoundPlayer.PlayUISound(SoundType.ItemEquip, 1.5f, .5f);
                 _shiverAnimation.Intensity = Charge;
                 _shiverAnimation.Update();
                 User.LeftWeapon.ChargingIntensity = Charge;

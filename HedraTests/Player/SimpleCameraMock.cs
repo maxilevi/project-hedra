@@ -37,6 +37,12 @@ namespace HedraTests.Player
         public Vector3 CameraHeight { get; set; }
         public Vector3 CameraEyePosition { get; }
         public Vector3 CrossDirection { get; }
+        public bool Aiming { get; set; }
+
+        public void Kick(float Strength)
+        {
+        }
+
         public Vector3 CrossPosition { get; }
         public Matrix4x4 ViewMatrix { get; }
         public void Update()

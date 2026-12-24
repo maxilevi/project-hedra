@@ -31,6 +31,10 @@ namespace Hedra.Engine.Player
         Vector3 CameraHeight { get; set; }
         Vector3 CameraEyePosition { get; }
         Vector3 CrossDirection { get; }
+        /* Looks over the shoulder, zoomed in. */
+        bool Aiming { get; set; }
+        /* Pushes the camera back for a moment without moving the aim. */
+        void Kick(float Strength);
         void Update();
         void BuildCameraMatrix();
         void Reset();

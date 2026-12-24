@@ -37,12 +37,14 @@ namespace Hedra.WeaponSystem
         protected override Vector3 SheathedRotation => new Vector3(-5, 90, -125);
         protected override SoundType Sound => SoundType.SlashSound;
 
-        protected override Projectile Shoot(Vector3 Direction, AttackOptions Options, params IEntity[] ToIgnore)
+        protected override Projectile Shoot(Vector3 Direction, Vector3? Target, AttackOptions Options,
+            params IEntity[] ToIgnore)
         {
+            var muzzle = Owner.Position + Vector3.UnitY * 6f;
             var fireball = Fireball.Create(
                 Owner,
-                Owner.Position + Vector3.UnitY * 6f,
-                Direction,
+                muzzle,
+                Target.HasValue ? Vector3.Normalize(Target.Value - muzzle) : Direction,
                 Owner.DamageEquation * Options.DamageModifier,
                 ToIgnore.Concat(Options.IgnoreEntities).ToArray()
             );

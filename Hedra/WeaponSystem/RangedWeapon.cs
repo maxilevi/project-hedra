@@ -17,6 +17,9 @@ namespace Hedra.WeaponSystem
         }
 
         public override bool IsMelee => false;
+        public override float FullChargeTime => 1.2f;
+        /* While true the camera looks over the shoulder. */
+        public virtual bool IsAiming => false;
         protected override bool ShouldPlaySound => false;
         protected override bool ContinousAttack => true;
         protected abstract SoundType Sound { get; }
@@ -29,12 +32,22 @@ namespace Hedra.WeaponSystem
         {
             if (Type != AttackEventType.Mid) return;
             var player = Owner as IPlayer;
-            var direction = player?.View.CrossDirection ?? Owner.Orientation;
-            Shoot(direction, Options, player?.Companion?.Entity);
+            Shoot(Owner.Orientation, player != null ? Aim.PointFor(player) : null, Options,
+                player?.Companion?.Entity);
+            Recoil(.6f);
             SoundPlayer.PlaySound(Sound, Owner.Position, false, 1f + Utils.Rng.NextFloat() * .2f - .1f);
         }
 
-        protected abstract Projectile Shoot(Vector3 Direction, AttackOptions Options, params IEntity[] ToIgnore);
+        /* Players shoot at the point under their crosshair, everyone else in a direction. */
+        protected abstract Projectile Shoot(Vector3 Direction, Vector3? Target, AttackOptions Options,
+            params IEntity[] ToIgnore);
+
+        protected void Recoil(float Strength)
+        {
+            if (Owner is not LocalPlayer player) return;
+            player.View.Kick(Strength);
+            AimFeedback.ReportShot();
+        }
 
         protected void AddModifiers(Projectile ArrowProj)
         {

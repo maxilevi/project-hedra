@@ -45,6 +45,7 @@ fxaa = FXAA
 vsync = VSync
 bloom = Bloom
 invert_mouse = Invertir Mouse
+aim_assist = Ayuda de Puntería
 quality = Calidad
 quality_fancy = BUENA
 quality_fast = RAPIDO

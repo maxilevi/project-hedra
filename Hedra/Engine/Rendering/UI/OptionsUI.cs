@@ -539,6 +539,10 @@ namespace Hedra.Engine.Rendering.UI
                 BuildOnOff("trackpad_mode", () => GameSettings.TrackpadMode), fontColor, _normalFont);
             trackpad.Click += delegate { GameSettings.TrackpadMode = !GameSettings.TrackpadMode; };
             _inputButtons.Add(trackpad);
+            var aimAssist = new Button(new Vector2(0, -.4f), Vector2.Zero,
+                BuildOnOff("aim_assist", () => GameSettings.AimAssist), fontColor, _normalFont);
+            aimAssist.Click += delegate { GameSettings.AimAssist = !GameSettings.AimAssist; };
+            _inputButtons.Add(aimAssist);
             _inputButtons.Add(invertMouse);
             _inputButtons.Add(mouseSensitivity);
             _inputButtons.Add(autosave);
