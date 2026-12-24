@@ -85,12 +85,15 @@ void main()
     // Turned between octaves, so that the grid of the noise does not show.
     vec2 ground = base_vertex_position.xz + base_vertex_position.y * vec2(0.37, 0.61);
     float mottling = (soft_noise(mat2(0.8, 0.6, -0.6, 0.8) * ground * 0.11) * 0.6
-        + soft_noise(mat2(0.6, -0.8, 0.8, 0.6) * ground * 0.31) * 0.4 - 0.5) * 0.2;
+        + soft_noise(mat2(0.6, -0.8, 0.8, 0.6) * ground * 0.31) * 0.4 - 0.5) * 0.3;
+    // Fine texture close by, so that surfaces do not read as sheets of flat color.
+    float fine = (soft_noise(mat2(0.96, 0.28, -0.28, 0.96) * ground * 1.9) * 0.45
+        + soft_noise(mat2(0.28, -0.96, 0.96, 0.28) * ground * 5.3) * 0.55 - 0.5) * 0.34 * NoiseScaling * NoiseScaling;
     // Uneven layers on steep ground.
     float steep = 1.0 - smoothstep(0.35, 0.75, abs(normalize(InNorm.xyz).y));
     float layers = sin(base_vertex_position.y * 0.9 + mottling * 14.0) * 0.07 * steep * NoiseScaling;
-    float detail = 1.55 * (1.0 + grain + mottling + layers);
-    vec3 completeColor = worldColor * sunlight + skyColor * mix(0.62, 1.0, sunlight)
+    float detail = 1.45 * (1.0 + grain + mottling + fine + layers);
+    vec3 completeColor = worldColor * sunlight + skyColor * mix(0.5, 0.95, sunlight)
         + point_light_color * surfaceColor;
     vec3 final_color = grade(linear_to_srbg(soft_clip(completeColor * detail)));
     vec4 NewColor = mix(sky_color(), vec4(final_color, raw_color.w), Visibility);

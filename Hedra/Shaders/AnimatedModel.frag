@@ -99,9 +99,9 @@ vec3 shade(float shadow, float grain)
     vec3 sun = sun_light(unitToLight, unitNormal, LightColor, mix(0.25, 0.7, Material.y)) * shadow;
     vec3 sky = sky_light(unitNormal, LightColor);
     /* Less light reaches the parts close to the ground. */
-    float grounding = mix(0.62, 1.0, smoothstep(0.0, 0.45, height));
+    float grounding = mix(0.5, 1.0, smoothstep(0.0, 0.45, height));
     vec3 points = diffuse(unitToLight, unitNormal, calculate_lights(LightColor, pass_position)).rgb;
-    vec3 lit = (sun * mix(1.0, grounding, 0.5) + sky * grounding) * 1.42 + points;
+    vec3 lit = (sun * mix(1.0, grounding, 0.5) + sky * grounding * 0.88) * 1.36 + points;
 
     float lightAmount = dot(LightColor, vec3(0.333)) * mix(0.45, 1.0, shadow);
     vec3 color = albedo * lit * (1.0 + grain);
@@ -111,7 +111,7 @@ vec3 shade(float shadow, float grain)
     }
 
     float edge = edge_light(unitToCamera, unitNormal);
-    color += mix(albedo, vec3(0.75, 0.9, 1.0), 0.3) * edge * lightAmount * 0.55;
+    color += mix(albedo, vec3(0.75, 0.9, 1.0), 0.3) * edge * lightAmount * 0.22;
 
     /* A tight glint over a broad sheen. */
     float glint = highlight(unitToLight, unitToCamera, unitNormal, 90.0) * 1.6
