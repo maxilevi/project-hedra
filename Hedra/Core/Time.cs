@@ -93,7 +93,7 @@ namespace Hedra.Core
 
             public void Set(float Time, bool UpdateCounter)
             {
-                TimeScale = GameSettings.Paused ? 0 : 1;
+                TimeScale = GameSettings.Paused ? 0 : HitFeedback.Stopped ? HitFeedback.StoppedTimeScale : 1;
                 IndependentDeltaTime = Time;
                 DeltaTime = IndependentDeltaTime * TimeScale;
                 if (Math.Abs(LastFrameUpdate - Environment.TickCount) > 1000 && UpdateCounter)

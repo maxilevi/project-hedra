@@ -46,6 +46,12 @@ namespace Hedra.Engine.Rendering
         public bool Vanish { get; set; }
         public float Scalar { get; set; } = 1;
 
+        /// <summary>Starts this many times larger and settles to Scalar within a fraction of a second.</summary>
+        public float Pop { get; set; } = 1;
+
+        /// <summary>Initial velocity of a label thrown in an arc that falls back under gravity.</summary>
+        public Vector3 Throw { get; set; }
+
         public virtual void Dispose()
         {
             DrawManager.UIRenderer.Remove(this);
@@ -66,7 +72,7 @@ namespace Hedra.Engine.Rendering
             GUIRenderer.SetDraw(Shader);
             GUIRenderer.SetTexture(0, TextureId);
             Shader["texture_sampler"] = 0;
-            Shader["scale"] = Measurements * Scalar;
+            Shader["scale"] = Measurements * Scalar * (1 + (Pop - 1) * MathF.Exp(-_life * 14f));
             Shader["position"] = _position + _addedPosition;
             //Shader["camera_right"] = cameraRight;
             //Shader["camera_up"] = cameraUp;
@@ -85,6 +91,11 @@ namespace Hedra.Engine.Rendering
 
         private void HandleVanish()
         {
+            if (Throw != Vector3.Zero)
+            {
+                _addedPosition += Throw * Time.DeltaTime;
+                Throw -= Vector3.UnitY * 20f * Time.DeltaTime;
+            }
             if (!Vanish) return;
             _addedPosition += Vector3.UnitY * Time.DeltaTime * VanishSpeed;
             _opacity = 1f - _life / _maxLifetime;
