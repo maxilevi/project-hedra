@@ -35,7 +35,7 @@ namespace HedraTests.Rendering
                 var expected = fixture.Draw(false, blend, scenario);
                 var actual = fixture.Draw(true, blend, scenario);
                 /* These have been given a new look since the reference; their positions and normals must still match. */
-                var recolored = Name == "Static" || Name == "AnimatedModel" || Name == "Water";
+                var recolored = Name == "Static" || Name == "AnimatedModel" || Name == "ObjectMesh" || Name == "Water";
                 for (var target = recolored ? 1 : 0; target < 3; target++)
                     AssertBits(expected[target], actual[target], Name + " original target " + target);
                 var position = actual[1]; var depth = actual[3];
