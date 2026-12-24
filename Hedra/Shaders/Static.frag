@@ -82,7 +82,10 @@ void main()
     float sunlight = ShadowVisibility * cloud_light;
     // Fine grain close by and broader mottling that carries further.
     float grain = (CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.55) - 0.62) * 0.2 * NoiseScaling;
-    float mottling = (CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.07) - 0.62) * 0.22;
+    // Turned between octaves, so that the grid of the noise does not show.
+    vec2 ground = base_vertex_position.xz + base_vertex_position.y * vec2(0.37, 0.61);
+    float mottling = (soft_noise(mat2(0.8, 0.6, -0.6, 0.8) * ground * 0.11) * 0.6
+        + soft_noise(mat2(0.6, -0.8, 0.8, 0.6) * ground * 0.31) * 0.4 - 0.5) * 0.2;
     // Uneven layers on steep ground.
     float steep = 1.0 - smoothstep(0.35, 0.75, abs(normalize(InNorm.xyz).y));
     float layers = sin(base_vertex_position.y * 0.9 + mottling * 14.0) * 0.07 * steep * NoiseScaling;

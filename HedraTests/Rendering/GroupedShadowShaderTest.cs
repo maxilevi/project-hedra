@@ -23,7 +23,8 @@ uniform float CoordinateScale;
 out float Config;
 out vec4 raw_color, InPos, InNorm, Coords;
 out float Visibility, DitherVisibility, NoiseScaling, use_shadows, shadow_quality;
-out vec3 base_vertex_position, worldColor, skyColor, surfaceColor, unitToLight;
+out vec3 base_vertex_position, worldColor, skyColor, surfaceColor, unitToLight, ViewPosition, ViewNormal;
+out float cloud_light;
 out float pass_height;
 out vec4 pass_botColor, pass_topColor;
 void main() {
@@ -43,6 +44,7 @@ void main() {
     base_vertex_position = InPos.xyz; worldColor = vec3(0.15,0.25,0.3);
     skyColor = vec3(0.05,0.08,0.12); surfaceColor = vec3(0.25,0.5,0.75);
     unitToLight = normalize(vec3(0.3,0.7,0.2));
+    ViewPosition = InPos.xyz; ViewNormal = InNorm.xyz; cloud_light = 0.9;
     use_shadows = Enabled; shadow_quality = Quality;
     pass_height = 512.0; pass_botColor = vec4(0.1,0.3,0.6,1); pass_topColor = vec4(0.6,0.7,0.9,1);
 }";

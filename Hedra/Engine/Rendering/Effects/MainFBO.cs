@@ -141,9 +141,6 @@ namespace Hedra.Engine.Rendering.Effects
                 Renderer.ActiveTexture(TextureUnit.Texture1);
                 Renderer.BindTexture(TextureTarget.Texture2D, Ssao.FirstPass.TextureId[2]);
 
-                Renderer.ActiveTexture(TextureUnit.Texture2);
-                Renderer.BindTexture(TextureTarget.Texture2D, Ssao.RandomTex);
-
                 Renderer.ActiveTexture(TextureUnit.Texture3);
                 Renderer.BindTexture(TextureTarget.Texture2D, Ssao.DepthPass.TextureId[0]);
 
