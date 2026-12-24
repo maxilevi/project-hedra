@@ -17,6 +17,7 @@
   ],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 0.3 },
     "Path": "$DataFile$/Assets/Chr/BeeIdle.dae",
     "Scale": 1.25,
     "IdleAnimations": [

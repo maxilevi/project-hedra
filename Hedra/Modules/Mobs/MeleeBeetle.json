@@ -18,6 +18,7 @@
   ],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 0.55 },
     "Path": "$DataFile$/Assets/Chr/BeetleIdle.dae",
     "Scale": 1.25,
     "Handler": "Beetle",

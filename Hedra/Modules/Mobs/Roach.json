@@ -16,6 +16,7 @@
   ],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 0.55 },
     "Path": "$DataFile$/Assets/Chr/RoachIdle.dae",
     "Scale": 1.25,
     "IdleAnimations": [

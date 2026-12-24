@@ -56,6 +56,7 @@ namespace Hedra.Engine.Generation
                     Log.WriteLine($"GEN_SCREENSHOT file={Recorder.SaveScreenshot(ScreenshotFolder.TrimEnd('/') + "/")}");
                 }
                 if (PhysicsMobs > 0) UpdatePhysicsLoad();
+                if (LooksBenchmark.Enabled) LooksBenchmark.Update();
                 if (GameSettings.FarViewDistance > 0 && HoldClock.Elapsed.TotalSeconds - _lastFarLog >= 2)
                 {
                     _lastFarLog = HoldClock.Elapsed.TotalSeconds;

@@ -35,5 +35,5 @@ vec4 srgb_to_linear(vec4 rgba){
 /* A gentle saturation boost on the final colour, around its luminance. */
 vec3 grade(vec3 srgb){
     float luminance = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-    return clamp(mix(vec3(luminance), srgb, 1.15), vec3(0.0), vec3(1.0));
+    return clamp(mix(vec3(luminance), srgb, 1.22), vec3(0.0), vec3(1.0));
 }

@@ -3,6 +3,7 @@
 !include<"Includes/GammaCorrection.shader">
 !include<"Includes/Lighting.shader">
 !include<"Includes/Highlights.shader">
+!include<"Includes/Surface.shader">
 
 layout(location = 0)in vec3 InVertex;
 layout(location = 1)in vec4 InColor;
@@ -22,7 +23,10 @@ out float NoiseScaling;
 out vec3 base_vertex_position;
 out float use_shadows;
 out float shadow_quality;
+/* Sun and sky light apart: shadows only take the first away. */
 out vec3 worldColor;
+out vec3 skyColor;
+out vec3 surfaceColor;
 out vec3 unitToLight;
 
 layout(std140) uniform FogSettings {
@@ -46,7 +50,7 @@ const float ShadowTransition = 10.0;
 const float NoShadowsFlag = -1.0;
 const float NoHighlightFlag = -2.0;
 const float FlagEpsilon = 0.1;
-vec3 CalculateColor();
+void CalculateColor();
 
 float when_neq(float x, float y)
 {
@@ -117,10 +121,10 @@ void main()
     InNorm = vec4(InNormal, 1.0);
     raw_color = linear_color;
     unitToLight = normalize(LightPosition);
-    worldColor = CalculateColor();
+    CalculateColor();
 }
 
-vec3 CalculateColor()
+void CalculateColor()
 {
     //Lighting
     vec3 unitNormal = normalize(InNorm.xyz);
@@ -132,10 +136,20 @@ vec3 CalculateColor()
         InputColor = apply_highlights(InputColor, InPos.xyz);
     }
 
-    Ambient += Config - NoShadowsFlag < FlagEpsilon ? 0.25 : 0.0;
-    vec4 Rim = rim(InputColor.rgb, LightColor, unitToCamera, unitNormal);
-    vec4 Diffuse = sun_diffuse(unitToLight, unitNormal, LightColor);
-    vec4 realColor = Rim + Diffuse * InputColor;
+    /* Large soft patches of warmer and cooler, lighter and darker ground. */
+    float patches = soft_noise(base_vertex_position.xz * 0.018) * 0.65 + soft_noise(base_vertex_position.zx * 0.06) * 0.35;
+    InputColor.rgb *= mix(vec3(0.8, 0.93, 0.95), vec3(1.2, 1.08, 0.88), patches);
+    /* Steep sides are a little darker than the tops. */
+    InputColor.rgb *= mix(0.84, 1.04, smoothstep(0.2, 0.9, unitNormal.y));
 
-    return realColor.xyz;
+    Ambient += Config - NoShadowsFlag < FlagEpsilon ? 0.25 : 0.0;
+    float edge = edge_light(unitToCamera, unitNormal);
+    surfaceColor = InputColor.rgb;
+    worldColor = sun_light(unitToLight, unitNormal, LightColor, 0.0) * InputColor.rgb;
+    skyColor = sky_light(unitNormal, LightColor) * InputColor.rgb
+        + mix(InputColor.rgb, vec3(0.7, 0.88, 1.0), 0.15) * LightColor * edge * 0.14;
+    /* Leaves and grass let light through when the sun is behind them. */
+    float leaf = when_ge(Config, 0.0);
+    float through = pow(max(dot(-unitToCamera, unitToLight), 0.0), 2.0);
+    worldColor += leaf * through * InputColor.rgb * vec3(1.1, 1.05, 0.5) * LightColor * 0.45;
 }

@@ -9,6 +9,7 @@
   "Effects": [],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 1.0, "Gel": 1.0, "Colors": ["6CC72B", "2FBF8A", "3E9BE0", "B45BD6", "E8912D"] },
     "Path": "$DataFile$/Assets/Chr/OozeIdle.dae",
     "Scale": 8.0,
     "IdleAnimations": [

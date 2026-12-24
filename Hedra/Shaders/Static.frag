@@ -7,6 +7,7 @@ layout(location = 3) out vec4 OutViewDepth;
 !include<"Includes/Sky.shader">
 !include<"Includes/NoiseTexture.shader">
 !include<"Includes/Lighting.shader">
+!include<"Includes/Surface.shader">
 
 in vec4 raw_color;
 in vec4 InPos;
@@ -19,6 +20,8 @@ in vec3 base_vertex_position;
 in float use_shadows;
 in float shadow_quality;
 in vec3 worldColor;
+in vec3 skyColor;
+in vec3 surfaceColor;
 in vec3 unitToLight;
 
 layout(location = 0)out vec4 OutColor;
@@ -67,15 +70,19 @@ void main()
 
     vec3 FLightColor = calculate_lights(LightColor, InPos.xyz);
     vec3 point_light_color = diffuse(normalize(unitToLight), normalize(InNorm.xyz), FLightColor).rgb;
-    vec3 completeColor = worldColor + point_light_color * raw_color.xyz;
 
-    int scalingFactor = int(NoiseScaling / 0.1);
-    float layeredScaling = mix(0.15, 1.0, scalingFactor / 10.0);
-    
     // A zero fade contributes no shadow, regardless of the sampled depth.
     float ShadowVisibility = use_shadows > 0.0 && Coords.w != 0.0 ? CalculateShadows() : 1.0;
-    float tex = CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.55) * 0.95;
-    vec3 final_color = grade(linear_to_srbg(completeColor * (tex + 1.0) * ShadowVisibility));
+    // Fine grain close by and broader mottling that carries further.
+    float grain = (CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.55) - 0.62) * 0.2 * NoiseScaling;
+    float mottling = (CalculateNoiseTex(InNorm.xyz, base_vertex_position * 0.07) - 0.62) * 0.22;
+    // Uneven layers on steep ground.
+    float steep = 1.0 - smoothstep(0.35, 0.75, abs(normalize(InNorm.xyz).y));
+    float layers = sin(base_vertex_position.y * 0.9 + mottling * 14.0) * 0.07 * steep * NoiseScaling;
+    float detail = 1.55 * (1.0 + grain + mottling + layers);
+    vec3 completeColor = worldColor * ShadowVisibility + skyColor * mix(0.62, 1.0, ShadowVisibility)
+        + point_light_color * surfaceColor;
+    vec3 final_color = grade(linear_to_srbg(soft_clip(completeColor * detail)));
     vec4 NewColor = mix(sky_color(), vec4(final_color, raw_color.w), Visibility);
 
     if (Visibility < 0.005)

@@ -16,6 +16,7 @@
     }
   ],
   "Model": {
+    "Material": { "Shine": 0.55 },
     "Path": "$DataFile$/Assets/Chr/Mob/Crab/CrabIdle.dae",
     "Scale": 1.0,
     "IdleAnimations": [

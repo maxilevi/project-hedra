@@ -59,6 +59,8 @@ namespace Hedra.Engine.EntitySystem
             IsUndead = Template.IsUndead;
             ModelPath = Template.RandomPath(rng);
             Model = AnimationModelLoader.LoadEntity(ModelPath, false, Template.FlipNormals);
+            /* Its own random numbers, so that sizes stay as they were. */
+            if (Template.Material != null) Model.Material = Template.Material.Build(new Random(Parent.Seed + 1));
             WalkAnimations = new Animation[Template.WalkAnimations.Length];
             IdleAnimations = new Animation[Template.IdleAnimations.Length];
             AttackAnimations = new Animation[Template.AttackAnimations.Length];

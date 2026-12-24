@@ -19,6 +19,7 @@ namespace Hedra.Engine.ModuleSystem.Templates
         public AttackAnimationTemplate[] AttackAnimations { get; set; }
         public float BaseRotation { get; set; }
         public float BaseOffsetY { get; set; }
+        public MaterialTemplate Material { get; set; }
 
         public void Resolve()
         {

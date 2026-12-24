@@ -175,6 +175,7 @@ namespace Hedra.Engine.Rendering.Animation
         public float Alpha { get; set; }
         public Vector4 Tint { get; set; }
         public Vector4 BaseTint { get; set; }
+        public ModelMaterial Material { get; set; } = ModelMaterial.Default;
         public Vector3 Scale { get; set; }
         public Box CullingBox { get; set; }
         public bool Outline { get; set; }
@@ -376,6 +377,11 @@ namespace Hedra.Engine.Rendering.Animation
             _shader.SetUniform("Alpha", Alpha);
             _shader.SetUniform("Tint", Tint + BaseTint);
             _shader.SetUniform("BaseScale", _baseScale);
+            _shader.SetUniform("Material", new Vector4(Material.Shine, Material.Gel, Material.Glow, 0f));
+            _shader.SetUniform("ModelPosition", Position);
+            _shader.SetUniform("MaterialColor", Material.Color);
+            _shader.SetUniform("ModelHeight", Math.Max(.1f, Max.Y));
+            _shader.SetUniform("MaterialTime", Time.IndependentAccumulatedFrameTime);
 
             Data.Bind();
 

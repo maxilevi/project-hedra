@@ -10,6 +10,7 @@
   "Effects": [],
   "Drops": [],
   "Model": {
+    "Material": { "Shine": 0.1, "Glow": 0.35 },
     "AlignWithTerrain": false,
     "Path": "$DataFile$/Assets/Chr/Mob/Ghost/LichIdle.dae",
     "Scale": 2.0,
