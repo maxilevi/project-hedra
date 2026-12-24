@@ -2,6 +2,8 @@
 using Hedra.Engine.PlantSystem;
 using Hedra.Engine.PlantSystem.Harvestables;
 
+using Hedra.Engine.PlantSystem.Ground;
+
 namespace Hedra.Engine.BiomeSystem.NormalBiome
 {
     public class NormalBiomeEnvironmentDesign : BiomeEnviromentDesign
@@ -24,7 +26,12 @@ namespace Hedra.Engine.BiomeSystem.NormalBiome
                 new OnionPlacementDesign(),
                 new WoodLogAndTreeStumpPlacementDesign(),
                 new LilyPadPlacementDesign(),
-                new RosemaryAndThymePlacementDesign()
+                new RosemaryAndThymePlacementDesign(),
+                /* Patches of ground detail */
+                new WildflowerPlacementDesign(),
+                new BoulderFieldPlacementDesign(),
+                new MushroomPatchPlacementDesign(),
+                new FallenLogPlacementDesign()
             };
         }
 

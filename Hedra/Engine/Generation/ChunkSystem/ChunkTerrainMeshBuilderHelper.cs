@@ -135,7 +135,9 @@ namespace Hedra.Engine.Generation.ChunkSystem
             if (_cacheColumnColors && _colorNoiseSet[column]) noise = _colorNoise[column];
             else
             {
-                noise = World.GetNoise((Cell.P[0].X + _offsetX) * .00075f, (Cell.P[0].Z + _offsetZ) * .00075f);
+                noise = World.GetNoise((Cell.P[0].X + _offsetX) * .00075f, (Cell.P[0].Z + _offsetZ) * .00075f)
+                        + PlantSystem.Ground.GroundPatches.GrassTint(Cell.P[0].X + _offsetX, Cell.P[0].Z + _offsetZ);
+                noise = Math.Clamp(noise, -1f, .999f);
                 if (_cacheColumnColors)
                 {
                     _colorNoise[column] = noise;

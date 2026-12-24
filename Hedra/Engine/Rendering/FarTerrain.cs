@@ -350,7 +350,8 @@ namespace Hedra.Engine.Rendering
         private static Vector4 GrassColor(RegionColor Colors, float X, float Z)
         {
             var palette = Colors.GrassColors;
-            var noise = (World.GetNoise(X * .00075f, Z * .00075f) + 1) * .5f;
+            /* Same as ChunkTerrainMeshBuilderHelper.DoGetColor's noise, including the small grass tint swirls. */
+            var noise = (Math.Clamp(World.GetNoise(X * .00075f, Z * .00075f) + PlantSystem.Ground.GroundPatches.GrassTint(X, Z), -1f, .999f) + 1) * .5f;
             var levelSize = 1.0f / palette.Length;
             var index = (int)Math.Floor(noise / levelSize);
             var next = (int)Math.Ceiling(noise / levelSize);
